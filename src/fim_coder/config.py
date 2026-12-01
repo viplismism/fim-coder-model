@@ -159,7 +159,7 @@ def load_config(path: str | Path) -> HarnessConfig:
 
     Raises:
         FileNotFoundError: if ``path`` does not exist.
-        ValueError: if the file is not a YAML mapping.
+        TypeError: if the file is not a YAML mapping.
         pydantic.ValidationError: if the contents fail schema validation.
     """
     path = Path(path)
@@ -168,5 +168,5 @@ def load_config(path: str | Path) -> HarnessConfig:
     with path.open("r", encoding="utf-8") as fh:
         raw = yaml.safe_load(fh)
     if not isinstance(raw, dict):
-        raise ValueError(f"config file must contain a YAML mapping: {path}")
+        raise TypeError(f"config file must contain a YAML mapping: {path}")
     return HarnessConfig.model_validate(raw)

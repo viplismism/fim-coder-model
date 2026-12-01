@@ -68,7 +68,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValidationError as exc:
         err.print(f"[red]invalid config:[/red] {args.config}\n{exc}")
         return 1
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         err.print(f"[red]error:[/red] {exc}")
         return 1
 

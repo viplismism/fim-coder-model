@@ -37,3 +37,10 @@ def test_no_subcommand_errors():
     with pytest.raises(SystemExit) as exc:
         main([])
     assert exc.value.code != 0
+
+
+def test_non_mapping_config_fails_cleanly(tmp_path, capsys):
+    bad = tmp_path / "list.yaml"
+    bad.write_text("- just\n- a list\n", encoding="utf-8")
+    assert main(["validate", "--config", str(bad)]) != 0
+    assert "YAML mapping" in capsys.readouterr().err
