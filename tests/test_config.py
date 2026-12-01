@@ -1,0 +1,119 @@
+from pathlib import Path
+
+import pytest
+import yaml
+from pydantic import ValidationError
+
+from fim_coder.config import HarnessConfig, load_config
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RETH_CONFIG = REPO_ROOT / "configs" / "reth.yaml"
+
+
+def _base_raw() -> dict:
+    return yaml.safe_load(RETH_CONFIG.read_text(encoding="utf-8"))
+
+
+def test_loads_reth_config():
+    cfg = load_config(RETH_CONFIG)
+    assert cfg.repo.name == "reth"
+    assert cfg.repo.url == "https://github.com/paradigmxyz/reth"
+    assert cfg.repo.language == "rust"
+    assert cfg.model.name == "deepseek-ai/deepseek-coder-6.7b-base"
+    assert cfg.model.fim_style == "deepseek"
+    assert cfg.model.fim_tokens.begin == "<｜fim▁begin｜>"
+    assert cfg.model.fim_tokens.hole == "<｜fim▁hole｜>"
+    assert cfg.model.fim_tokens.end == "<｜fim▁end｜>"
+    assert cfg.datagen.ast_ratio == 0.5
+    assert cfg.datagen.random_ratio == 0.5
+    assert cfg.datagen.train_split == 0.98
+    assert cfg.evaluation.max_samples is None
+    assert cfg.evaluation.run_humaneval_infilling is True
+
+
+def test_rejects_ratios_not_summing_to_one():
+    raw = _base_raw()
+    raw["datagen"]["ast_ratio"] = 0.7
+    raw["datagen"]["random_ratio"] = 0.7
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+def test_rejects_ratio_out_of_range():
+    raw = _base_raw()
+    raw["datagen"]["ast_ratio"] = 1.5
+    raw["datagen"]["random_ratio"] = -0.5
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize("split", [0.0, 1.0])
+def test_rejects_bad_train_split(split):
+    raw = _base_raw()
+    raw["datagen"]["train_split"] = split
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+def test_rejects_missing_url_and_local_path():
+    raw = _base_raw()
+    del raw["repo"]["url"]
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+def test_rejects_unsupported_language():
+    raw = _base_raw()
+    raw["repo"]["language"] = "cobol"
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+def test_rejects_unsupported_fim_style():
+    raw = _base_raw()
+    raw["model"]["fim_style"] = "starcoder"
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+def test_rejects_unknown_keys():
+    raw = _base_raw()
+    raw["datagen"]["ast_ration"] = 0.5
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+def test_missing_file_raises(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_config(tmp_path / "nope.yaml")
+
+
+def test_loads_synthetic_python_repo_config(tmp_path):
+    path = tmp_path / "py.yaml"
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "repo": {
+                    "name": "toyproject",
+                    "local_path": "/tmp/toyproject",
+                    "language": "python",
+                },
+                "model": {
+                    "name": "Qwen/Qwen2.5-Coder-1.5B",
+                    "fim_style": "qwen",
+                    "fim_tokens": {
+                        "begin": "<|fim_prefix|>",
+                        "hole": "<|fim_suffix|>",
+                        "end": "<|fim_middle|>",
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    assert cfg.repo.name == "toyproject"
+    assert cfg.repo.language == "python"
+    assert cfg.repo.url is None
+    assert cfg.model.fim_style == "qwen"
+    assert "reth" not in cfg.model_dump_json().lower()
