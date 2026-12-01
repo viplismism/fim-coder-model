@@ -1,0 +1,82 @@
+# Reference run: reth (https://github.com/paradigmxyz/reth)
+repo:
+  name: reth
+  url: https://github.com/paradigmxyz/reth
+  language: rust
+  branch: main
+  exclude_globs:
+    - "target/**"
+    - "**/tests/**"
+    - "**/testdata/**"
+
+datagen:
+  ast_ratio: 0.5
+  random_ratio: 0.5
+  train_split: 0.98
+  chunk_sizes: [8000, 16000]
+  min_span: 10
+  max_span_ratio: 10
+  seed: 42
+  output_dir: data
+
+model:
+  name: deepseek-ai/deepseek-coder-6.7b-base
+  fim_style: deepseek
+  fim_tokens:
+    begin: "<｜fim▁begin｜>"
+    hole: "<｜fim▁hole｜>"
+    end: "<｜fim▁end｜>"
+  max_length: 4096
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  bias: none
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: nf4
+  bnb_4bit_use_double_quant: true
+  compute_dtype: bfloat16
+
+training:
+  num_epochs: 1
+  per_device_batch_size: 1
+  gradient_accumulation_steps: 16
+  learning_rate: 2.0e-4
+  warmup_steps: 100
+  lr_scheduler_type: cosine
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  optim: paged_adamw_8bit
+  bf16: true
+  gradient_checkpointing: true
+  seed: 42
+  save_steps: 500
+  eval_steps: 500
+  logging_steps: 10
+  runs_dir: runs
+  wandb_project: fim-coder
+  wandb_enabled: false
+
+evaluation:
+  max_samples: null   # null = full held-out set
+  batch_size: 8
+  max_new_tokens: 256
+  run_humaneval_infilling: true
+  output_dir: results
+
+export:
+  quantization: q4_k_m
+  ollama_model_name: reth-fim
+  output_dir: exports
+
+serving:
+  host: 127.0.0.1
+  port: 8000
+  adapter_path: null
+
+reporting:
+  output_path: results/report.html
