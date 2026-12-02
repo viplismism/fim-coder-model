@@ -13,7 +13,7 @@ from rich.console import Console
 
 from fim_coder.config import HarnessConfig
 from fim_coder.tokenizer import load_tokenizer
-from fim_coder.training.data import load_datasets
+from fim_coder.training.data import load_datasets, prepare_fim_datasets
 from fim_coder.training.qlora import build_lora_config, build_sft_config, load_model
 
 
@@ -32,8 +32,7 @@ def run(cfg: HarnessConfig) -> Path:
     console = Console()
     started = time.monotonic()
 
-    train_ds, eval_ds = load_datasets(cfg)
-    has_eval = eval_ds is not None and len(eval_ds) > 0
+    raw_train_ds, raw_eval_ds = load_datasets(cfg)
 
     run_dir = _new_run_dir(cfg)
     (run_dir / "config_snapshot.yaml").write_text(
@@ -44,8 +43,27 @@ def run(cfg: HarnessConfig) -> Path:
     if cfg.training.wandb_enabled and cfg.training.wandb_project:
         os.environ["WANDB_PROJECT"] = cfg.training.wandb_project
 
-    # The whitespace guard runs here, before the (expensive) model load.
+    # The whitespace guard and token-budgeted formatting run before the (expensive) model load.
     tokenizer = load_tokenizer(cfg.model)
+    train_ds, eval_ds, budget_stats = prepare_fim_datasets(
+        raw_train_ds, raw_eval_ds, tokenizer, cfg
+    )
+    has_eval = eval_ds is not None and len(eval_ds) > 0
+
+    t_stats = budget_stats["train"]
+    console.print(
+        f"train set: kept {t_stats.kept}/{t_stats.total} (dropped {t_stats.dropped}), "
+        f"mean_tokens={t_stats.mean_total_tokens}, "
+        f"mean_supervised_tokens={t_stats.mean_supervised_tokens}"
+    )
+    if "val" in budget_stats:
+        v_stats = budget_stats["val"]
+        console.print(
+            f"val set:   kept {v_stats.kept}/{v_stats.total} (dropped {v_stats.dropped}), "
+            f"mean_tokens={v_stats.mean_total_tokens}, "
+            f"mean_supervised_tokens={v_stats.mean_supervised_tokens}"
+        )
+
     model = load_model(cfg)
 
     from trl import SFTTrainer
@@ -65,7 +83,10 @@ def run(cfg: HarnessConfig) -> Path:
         "model": cfg.model.name,
         "run_dir": str(run_dir),
         "train_samples": len(train_ds),
+        "train_dropped": t_stats.dropped,
+        "mean_supervised_tokens": t_stats.mean_supervised_tokens,
         "eval_samples": len(eval_ds) if has_eval else 0,
+        "eval_dropped": budget_stats["val"].dropped if "val" in budget_stats else 0,
         "train_loss": result.training_loss,
         "global_step": result.global_step,
     }

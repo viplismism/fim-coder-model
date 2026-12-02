@@ -27,6 +27,16 @@ def make_cfg(tmp_path, **serving_cfg) -> HarnessConfig:
     )
 
 
+class _FakeTokenizer:
+    eos_token = "<eos>"
+
+    def encode(self, text: str, add_special_tokens: bool = True) -> list[int]:
+        return [ord(c) for c in text]
+
+    def decode(self, ids, **kwargs) -> str:
+        return "".join(chr(i) for i in ids)
+
+
 class FakeEngine(CompletionEngine):
     """Real ``complete()`` logic over canned raw generations (no model)."""
 
@@ -36,7 +46,7 @@ class FakeEngine(CompletionEngine):
         self.seen = []
 
     def load(self):
-        self.model, self.tokenizer, self.eos_token = "model", "tokenizer", "<eos>"
+        self.model, self.tokenizer, self.eos_token = "model", _FakeTokenizer(), "<eos>"
 
     def _generate(self, text, *, max_tokens, temperature):
         self.seen.append({"text": text, "max_tokens": max_tokens, "temperature": temperature})
@@ -126,6 +136,24 @@ def test_request_validation(client_and_engine):
     assert client.post("/v1/completions", json={"prompt": "x", "max_tokens": 0}).status_code == 422
     resp = client.post("/v1/completions", json={"prompt": "import os\n", "temperature": 0.7})
     assert resp.status_code == 200
+
+
+def test_fim_completion_trims_long_context_with_budgeted_formatter(tmp_path):
+    cfg = make_cfg(tmp_path)
+    cfg = cfg.model_copy(update={"model": cfg.model.model_copy(update={"max_length": 72})})
+    # max_tokens=10 -> max_prompt_tokens=62; FIM tokens in char-level fake take 42 chars -> 20 ctx chars (15 prefix, 5 suffix)
+    prefix = "0123456789ABCDEFGHIJKLMNOPQRST"
+    suffix = "abcdefghij0123456789"
+    expected_prompt = f"{QWEN['begin']}FGHIJKLMNOPQRST{QWEN['hole']}abcde{QWEN['end']}"
+    engine = FakeEngine(cfg, {expected_prompt: "ok<EOS-ID>"})
+    client = TestClient(create_app(cfg, engine))
+    resp = client.post(
+        "/v1/completions",
+        json={"prompt": prefix, "suffix": suffix, "max_tokens": 10},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["choices"][0]["text"] == "ok"
+    assert engine.seen[-1]["text"] == expected_prompt
 
 
 def test_serving_run_wires_uvicorn(tmp_path, monkeypatch):

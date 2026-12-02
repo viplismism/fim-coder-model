@@ -87,7 +87,7 @@ def build_sft_config(cfg: HarnessConfig, output_dir: Path, *, has_eval: bool) ->
         save_total_limit=3,
         logging_steps=t.logging_steps,
         max_length=cfg.model.max_length,
-        dataset_text_field="text",
+        completion_only_loss=True,
         report_to="wandb" if t.wandb_enabled else "none",
         push_to_hub=False,
         **eval_kwargs,

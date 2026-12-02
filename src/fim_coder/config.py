@@ -38,6 +38,7 @@ class DatagenConfig(_Section):
     ast_ratio: float = 0.5
     random_ratio: float = 0.5
     train_split: float = 0.98
+    val_split: float = 0.0
     chunk_sizes: list[int] = Field(default_factory=lambda: [8000, 16000])
     min_span: int = 10
     max_span_ratio: int = 10
@@ -54,6 +55,8 @@ class DatagenConfig(_Section):
             raise ValueError("ast_ratio + random_ratio must equal 1.0")
         if not 0.0 < self.train_split < 1.0:
             raise ValueError("train_split must be strictly between 0.0 and 1.0")
+        if not 0.0 <= self.val_split < self.train_split:
+            raise ValueError("val_split must be within [0.0, train_split)")
         return self
 
 

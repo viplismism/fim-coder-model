@@ -9,9 +9,9 @@ import yaml
 from fim_coder.cli import main
 from fim_coder.config import HarnessConfig, RepoConfig
 from fim_coder.datagen import run as run_datagen
-from fim_coder.datagen.fim import format_fim
+from fim_coder.datagen.fim import budget_fim_example, budget_fim_prompt, format_fim
 from fim_coder.datagen.ndjson import load_ndjson
-from fim_coder.datagen.pipeline import generate, split_files
+from fim_coder.datagen.pipeline import carve_val_split, generate, split_files
 from fim_coder.datagen.python_ast import extract_nodes, extract_repo
 from fim_coder.datagen.repo import resolve_repo
 from fim_coder.datagen.rust_ast import ensure_binary, run_rust_extractor
@@ -312,6 +312,126 @@ def test_generate_handles_empty_input(tmp_path):
     cfg = make_cfg(tmp_path, tmp_path / "data")
     manifest = generate([], cfg, tmp_path / "out")
     assert manifest["train_samples"] == manifest["test_samples"] == 0
+
+
+def test_datagen_val_split_is_three_way_disjoint(tmp_path):
+    repo = make_python_repo(tmp_path / "repo", n=12)
+    cfg = make_cfg(repo, tmp_path / "data", train_split=0.75, val_split=0.25)
+    manifest_path = run_datagen(cfg)
+    out = manifest_path.parent
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    train_paths = {s["path"] for s in read_jsonl(out / "train.jsonl")}
+    val_paths = {s["path"] for s in read_jsonl(out / "val.jsonl")}
+    test_paths = {s["path"] for s in read_jsonl(out / "test.jsonl")}
+    assert train_paths and val_paths and test_paths
+    assert train_paths.isdisjoint(val_paths)
+    assert train_paths.isdisjoint(test_paths)
+    assert val_paths.isdisjoint(test_paths)
+    assert manifest["train_files"] + manifest["val_files"] + manifest["test_files"] == 12
+    assert set(manifest["span_type_counts"]) == {"train", "val", "test"}
+
+
+def test_carve_val_split_leaves_test_untouched(py_dataset):
+    out = py_dataset["out"]
+    test_before = (out / "test.jsonl").read_bytes()
+    orig_train_count = len(py_dataset["train"])
+
+    summary = carve_val_split(out, n_files=2, seed=42)
+
+    assert (out / "test.jsonl").read_bytes() == test_before
+    assert summary["val_files"] == 2
+    assert summary["train_samples"] + summary["val_samples"] == orig_train_count
+
+    train_paths = {s["path"] for s in read_jsonl(out / "train.jsonl")}
+    val_paths = {s["path"] for s in read_jsonl(out / "val.jsonl")}
+    test_paths = {s["path"] for s in read_jsonl(out / "test.jsonl")}
+    assert len(val_paths) == 2
+    assert train_paths.isdisjoint(val_paths)
+    assert val_paths.isdisjoint(test_paths)
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["val_files"] == 2
+    assert manifest["val_samples"] == summary["val_samples"]
+    assert set(manifest["span_type_counts"]) == {"train", "val", "test"}
+
+
+class _CharTokenizer:
+    """Minimal char-level tokenizer with 1-token BOS/EOS and FIM special tokens."""
+
+    eos_token = "<eos>"
+
+    def __init__(self, specials: list[str], *, add_bos: bool = True):
+        self.add_bos = add_bos
+        self.specials = list(dict.fromkeys([*specials, self.eos_token]))
+        self._tok2id = {t: 1000 + i for i, t in enumerate(self.specials)}
+        self._id2tok = {v: k for k, v in self._tok2id.items()}
+
+    def encode(self, text: str, add_special_tokens: bool = True) -> list[int]:
+        ids = [999] if (add_special_tokens and self.add_bos) else []
+        i = 0
+        while i < len(text):
+            matched = next((s for s in self.specials if text.startswith(s, i)), None)
+            if matched is not None:
+                ids.append(self._tok2id[matched])
+                i += len(matched)
+            else:
+                ids.append(ord(text[i]))
+                i += 1
+        return ids
+
+    def decode(self, ids, skip_special_tokens: bool = False, clean_up_tokenization_spaces: bool = False) -> str:
+        out = []
+        for i in ids:
+            if i == 999:
+                continue
+            if i in self._id2tok:
+                if not skip_special_tokens:
+                    out.append(self._id2tok[i])
+            else:
+                out.append(chr(i))
+        return "".join(out)
+
+
+def test_budget_fim_prompt_trims_outer_context_with_3_to_1_ratio():
+    from fim_coder.config import FIMTokensConfig
+
+    tokens = FIMTokensConfig(**FIM_TOKENS["deepseek"])
+    tok = _CharTokenizer([tokens.begin, tokens.hole, tokens.end])
+    # overhead = 1 (BOS) + 3 (FIM) = 4; max_prompt_tokens = 24 -> ctx_budget = 20 (15 prefix, 5 suffix)
+    prefix = "0123456789ABCDEFGHIJKLMNOPQRST"  # 30 chars
+    suffix = "abcdefghij0123456789"  # 20 chars
+
+    prompt = budget_fim_prompt(prefix, suffix, tok, tokens, max_prompt_tokens=24)
+    assert prompt == f"{tokens.begin}FGHIJKLMNOPQRST{tokens.hole}abcde{tokens.end}"
+    assert len(tok.encode(prompt, add_special_tokens=True)) == 24
+
+
+def test_budget_fim_prompt_redistributes_unused_share():
+    from fim_coder.config import FIMTokensConfig
+
+    tokens = FIMTokensConfig(**FIM_TOKENS["deepseek"])
+    tok = _CharTokenizer([tokens.begin, tokens.hole, tokens.end])
+    # ctx_budget = 20; suffix only needs 2 -> prefix gets 18 from the right end
+    prefix = "0123456789ABCDEFGHIJKLMNOPQRST"
+    suffix = "ab"
+    prompt = budget_fim_prompt(prefix, suffix, tok, tokens, max_prompt_tokens=24)
+    assert prompt == f"{tokens.begin}{prefix[-18:]}{tokens.hole}ab{tokens.end}"
+    assert len(tok.encode(prompt, add_special_tokens=True)) == 24
+
+
+def test_budget_fim_example_fits_middle_plus_eos_and_drops_oversized():
+    from fim_coder.config import FIMTokensConfig
+
+    tokens = FIMTokensConfig(**FIM_TOKENS["deepseek"])
+    tok = _CharTokenizer([tokens.begin, tokens.hole, tokens.end])
+
+    pair = budget_fim_example("A" * 50, "MID", "B" * 50, tok, tokens, max_length=20)
+    assert pair is not None
+    prompt, completion = pair
+    assert completion == "MID<eos>"
+    assert len(tok.encode(prompt + completion, add_special_tokens=True)) == 20
+    # Drop when middle + eos + overhead (4 + 16 + 1 = 21) exceeds max_length (20)
+    assert budget_fim_example("p", "X" * 16, "s", tok, tokens, max_length=20) is None
 
 
 # --- CLI ----------------------------------------------------------------------------

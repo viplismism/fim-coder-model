@@ -65,10 +65,13 @@ def fim_rows(n: int) -> list[dict]:
     return rows
 
 
-def write_dataset(cfg: HarnessConfig, n_train=8, n_test=4) -> None:
+def write_dataset(cfg: HarnessConfig, n_train=8, n_val=4, n_test=0) -> None:
     data_dir = Path(cfg.datagen.output_dir) / cfg.repo.name
     write_jsonl(data_dir / "train.jsonl", fim_rows(n_train))
-    write_jsonl(data_dir / "test.jsonl", fim_rows(n_test))
+    if n_val:
+        write_jsonl(data_dir / "val.jsonl", fim_rows(n_val))
+    if n_test:
+        write_jsonl(data_dir / "test.jsonl", fim_rows(n_test))
 
 
 # --- builders -----------------------------------------------------------------------
@@ -130,7 +133,7 @@ def test_sft_config_with_eval_and_wandb(tmp_path):
     assert sft.report_to == ["wandb"]
     assert sft.push_to_hub is False
     assert sft.max_length == cfg.model.max_length == 4096
-    assert sft.dataset_text_field == "text"
+    assert sft.completion_only_loss is True
     assert sft.save_total_limit == 3
 
 
@@ -163,21 +166,21 @@ def test_empty_train_jsonl_rejected(tmp_path):
         load_datasets(cfg)
 
 
-def test_missing_text_column_rejected(tmp_path):
+def test_missing_fim_columns_rejected(tmp_path):
     cfg = make_cfg(tmp_path)
     write_jsonl(Path(cfg.datagen.output_dir) / "toy" / "train.jsonl", [{"prefix": "a"}])
-    with pytest.raises(ValueError, match="'text'"):
+    with pytest.raises(ValueError, match="missing required FIM column"):
         load_datasets(cfg)
 
 
-def test_loads_train_and_optional_eval(tmp_path):
+def test_loads_train_and_optional_val_ignoring_test(tmp_path):
     cfg = make_cfg(tmp_path)
-    write_dataset(cfg, n_train=5, n_test=0)
+    write_dataset(cfg, n_train=5, n_val=0, n_test=4)
     train, eval_ds = load_datasets(cfg)
-    assert len(train) == 5 and "text" in train.column_names
-    assert eval_ds is None
+    assert len(train) == 5 and {"prefix", "suffix", "middle"} <= set(train.column_names)
+    assert eval_ds is None  # test.jsonl must never be loaded for training eval
 
-    write_dataset(cfg, n_train=5, n_test=3)
+    write_dataset(cfg, n_train=5, n_val=3, n_test=4)
     _, eval_ds = load_datasets(cfg)
     assert len(eval_ds) == 3
 
@@ -186,8 +189,29 @@ def test_loads_train_and_optional_eval(tmp_path):
 
 
 class FakeTokenizer:
+    eos_token = "<eos>"
+
     def __init__(self):
         self.saved_to = None
+        specials = [*QWEN_TOKENS.values(), self.eos_token]
+        self._tok2id = {t: 1000 + i for i, t in enumerate(specials)}
+        self._id2tok = {v: k for k, v in self._tok2id.items()}
+
+    def encode(self, text: str, add_special_tokens: bool = True) -> list[int]:
+        ids = []
+        i = 0
+        while i < len(text):
+            matched = next((s for s in self._tok2id if text.startswith(s, i)), None)
+            if matched is not None:
+                ids.append(self._tok2id[matched])
+                i += len(matched)
+            else:
+                ids.append(ord(text[i]))
+                i += 1
+        return ids
+
+    def decode(self, ids, **kwargs) -> str:
+        return "".join(self._id2tok.get(i, chr(i)) for i in ids)
 
     def save_pretrained(self, path):
         self.saved_to = path
@@ -236,7 +260,7 @@ def mocked(monkeypatch):
 
 def test_run_writes_snapshot_adapter_and_metrics(tmp_path, mocked):
     cfg = make_cfg(tmp_path)
-    write_dataset(cfg, n_train=6, n_test=2)
+    write_dataset(cfg, n_train=6, n_val=2)
 
     run_dir = training.run(cfg)
 
@@ -251,8 +275,11 @@ def test_run_writes_snapshot_adapter_and_metrics(tmp_path, mocked):
     assert trainer.kwargs["processing_class"] is mocked.tokenizer
     assert len(trainer.kwargs["train_dataset"]) == 6
     assert len(trainer.kwargs["eval_dataset"]) == 2
+    assert set(trainer.kwargs["train_dataset"].column_names) == {"prompt", "completion"}
+    assert trainer.kwargs["train_dataset"][0]["completion"].endswith("<eos>")
     assert trainer.kwargs["peft_config"].r == cfg.lora.r
     assert trainer.kwargs["args"].push_to_hub is False
+    assert trainer.kwargs["args"].completion_only_loss is True
     assert trainer.evaluated
     assert trainer.saved_to == str(run_dir / "adapter")
     assert mocked.tokenizer.saved_to == str(run_dir / "adapter")
@@ -262,6 +289,8 @@ def test_run_writes_snapshot_adapter_and_metrics(tmp_path, mocked):
     assert metrics["model"] == "some/model"
     assert metrics["run_dir"] == str(run_dir)
     assert metrics["train_samples"] == 6
+    assert metrics["train_dropped"] == 0
+    assert metrics["mean_supervised_tokens"] > 0
     assert metrics["eval_samples"] == 2
     assert metrics["train_loss"] == 1.25
     assert metrics["eval_loss"] == 0.75
@@ -271,7 +300,7 @@ def test_run_writes_snapshot_adapter_and_metrics(tmp_path, mocked):
 
 def test_run_without_eval_skips_evaluate(tmp_path, mocked):
     cfg = make_cfg(tmp_path)
-    write_dataset(cfg, n_train=4, n_test=0)
+    write_dataset(cfg, n_train=4, n_val=0)
     run_dir = training.run(cfg)
     trainer = FakeTrainer.instances[0]
     assert trainer.kwargs["eval_dataset"] is None
@@ -321,7 +350,7 @@ def test_tiny_model_cpu_smoke(tmp_path, tiny_model_dir, cpu_env):
     raw["lora"].update(r=4, alpha=8, target_modules=["q_proj", "v_proj"])
     config_path = tmp_path / "tiny.yaml"
     config_path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
-    write_dataset(HarnessConfig.model_validate(raw), n_train=8, n_test=4)
+    write_dataset(HarnessConfig.model_validate(raw), n_train=8, n_val=4)
 
     proc = subprocess.run(
         [sys.executable, "-m", "fim_coder.cli", "train", "--config", str(config_path)],
@@ -343,3 +372,39 @@ def test_tiny_model_cpu_smoke(tmp_path, tiny_model_dir, cpu_env):
     assert (adapter / "adapter_config.json").is_file()
     assert (adapter / "adapter_model.safetensors").is_file()
     assert (adapter / "tokenizer.json").is_file()
+
+
+def test_completion_only_loss_masks_prompt_and_supervises_middle_plus_eos(tmp_path, tiny_model_dir):
+    """End-to-end check that SFTTrainer masks prompt tokens to -100 and keeps middle+EOS."""
+    from transformers import AutoModelForCausalLM
+    from trl import SFTTrainer
+
+    from fim_coder.tokenizer import load_tokenizer
+    from fim_coder.training.data import prepare_fim_datasets
+
+    cfg = make_cfg(tmp_path, model_name=str(tiny_model_dir), gradient_checkpointing=False)
+    cfg = cfg.model_copy(update={"model": cfg.model.model_copy(update={"max_length": 128})})
+    write_dataset(cfg, n_train=4, n_val=2)
+
+    tokenizer = load_tokenizer(cfg.model)
+    raw_train, raw_val = load_datasets(cfg)
+    train_ds, val_ds, stats = prepare_fim_datasets(raw_train, raw_val, tokenizer, cfg)
+    assert stats["train"].kept == 4 and stats["train"].dropped == 0
+
+    model = AutoModelForCausalLM.from_pretrained(tiny_model_dir)
+    trainer = SFTTrainer(
+        model=model,
+        args=build_sft_config(cfg, tmp_path / "out", has_eval=True),
+        train_dataset=train_ds,
+        eval_dataset=val_ds,
+        processing_class=tokenizer,
+    )
+    batch = trainer.data_collator([trainer.train_dataset[0]])
+    input_ids = batch["input_ids"][0].tolist()
+    labels = batch["labels"][0].tolist()
+    prompt_ids = tokenizer.encode(train_ds[0]["prompt"], add_special_tokens=True)
+
+    assert labels[: len(prompt_ids)] == [-100] * len(prompt_ids)
+    assert labels[len(prompt_ids) :] == input_ids[len(prompt_ids) :]
+    assert labels[-1] == tokenizer.eos_token_id
+

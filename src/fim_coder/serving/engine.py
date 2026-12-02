@@ -9,6 +9,7 @@ from typing import Any
 from fim_coder.config import HarnessConfig
 from fim_coder.evaluation.inference import (
     attach_adapter,
+    budget_fim_prompt,
     build_fim_prompt,
     clean_completion,
     cut_at_stop_ids,
@@ -93,7 +94,16 @@ class CompletionEngine:
         """FIM completion when ``suffix`` is given, plain continuation otherwise."""
         self.load()
         tokens = self.cfg.model.fim_tokens
-        text = build_fim_prompt(prompt, suffix, tokens) if suffix is not None else prompt
+        if suffix is not None:
+            max_prompt_tokens = max(1, self.cfg.model.max_length - max_tokens)
+            budgeted = budget_fim_prompt(prompt, suffix, self.tokenizer, tokens, max_prompt_tokens)
+            if budgeted is None:
+                budgeted = budget_fim_prompt(
+                    prompt, suffix, self.tokenizer, tokens, self.cfg.model.max_length
+                )
+            text = budgeted if budgeted is not None else build_fim_prompt(prompt, suffix, tokens)
+        else:
+            text = prompt
         gen = self._generate(text, max_tokens=max_tokens, temperature=temperature)
 
         completion = truncate_at(clean_completion(gen.text, tokens, self.eos_token), stop or [])

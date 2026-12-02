@@ -174,6 +174,9 @@ class FakeTokenizer:
         padded = [[self.pad_token_id] * (width - len(r)) + r for r in ids]  # left padding
         return _Encoded(input_ids=torch.tensor(padded), attention_mask=torch.ones(len(ids), width))
 
+    def encode(self, text: str, add_special_tokens: bool = True) -> list[int]:
+        return [ord(c) for c in text]
+
     def decode(self, ids, **kwargs):
         self.decode_kwargs.append(kwargs)
         return "".join(chr(i) for i in ids)
@@ -389,7 +392,7 @@ def fake_stack(monkeypatch, tmp_path):
         assert model == "base-model"
         return "finetuned-model"
 
-    monkeypatch.setattr(evaluation, "load_tokenizer", lambda model_cfg: object())
+    monkeypatch.setattr(evaluation, "load_tokenizer", lambda model_cfg: FakeTokenizer())
     monkeypatch.setattr(evaluation, "load_eval_model", lambda cfg: "base-model")
     monkeypatch.setattr(evaluation, "attach_adapter", fake_attach)
     monkeypatch.setattr(evaluation, "generate_completions", fake_generate)
@@ -500,6 +503,32 @@ def test_run_humaneval_disabled(tmp_path, fake_stack):
     write_held_out(cfg)
     he = json.loads(evaluation.run(cfg).read_text(encoding="utf-8"))["humaneval_infilling"]
     assert he["status"] == "skipped" and "disabled" in he["reason"]
+
+
+def test_run_uses_budgeted_fim_prompt_identically_for_base_and_ft(tmp_path, monkeypatch):
+    offline_he(monkeypatch)
+    cfg = make_cfg(tmp_path, max_new_tokens=10)
+    cfg = cfg.model_copy(update={"model": cfg.model.model_copy(update={"max_length": 72})})
+    prefix = "0123456789ABCDEFGHIJKLMNOPQRST"
+    suffix = "abcdefghij0123456789"
+    expected_prompt = f"{QWEN.begin}FGHIJKLMNOPQRST{QWEN.hole}abcde{QWEN.end}"
+    write_held_out(cfg, [("pkg/long.py", "ast:function", prefix, "mid", suffix)])
+    adapter = tmp_path / "runs/toy/20260101-000000/adapter"
+    adapter.mkdir(parents=True)
+
+    seen = []
+
+    def fake_generate(model, tokenizer, prompts, *, batch_size, max_new_tokens, tokens):
+        seen.append((model, list(prompts)))
+        return ["mid"] * len(prompts)
+
+    monkeypatch.setattr(evaluation, "load_tokenizer", lambda model_cfg: FakeTokenizer())
+    monkeypatch.setattr(evaluation, "load_eval_model", lambda cfg: "base-model")
+    monkeypatch.setattr(evaluation, "attach_adapter", lambda model, path: "ft-model")
+    monkeypatch.setattr(evaluation, "generate_completions", fake_generate)
+
+    evaluation.run(cfg)
+    assert seen == [("base-model", [expected_prompt]), ("ft-model", [expected_prompt])]
 
 
 def test_run_missing_test_jsonl(tmp_path):

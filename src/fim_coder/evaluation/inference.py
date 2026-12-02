@@ -11,12 +11,20 @@ from pathlib import Path
 from typing import Any
 
 from fim_coder.config import FIMTokensConfig, HarnessConfig
+from fim_coder.datagen.fim import budget_fim_prompt, build_fim_prompt
 from fim_coder.tokenizer import decode_preserving_whitespace
 
-
-def build_fim_prompt(prefix: str, suffix: str, tokens: FIMTokensConfig) -> str:
-    """PSM prompt without the middle: ``begin prefix hole suffix end``."""
-    return f"{tokens.begin}{prefix}{tokens.hole}{suffix}{tokens.end}"
+__all__ = [
+    "attach_adapter",
+    "budget_fim_prompt",
+    "build_fim_prompt",
+    "clean_completion",
+    "cut_at_stop_ids",
+    "generate_completions",
+    "load_eval_model",
+    "resolve_adapter_path",
+    "truncate_at",
+]
 
 
 def truncate_at(text: str, markers: Sequence[str | None]) -> str:

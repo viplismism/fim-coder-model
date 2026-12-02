@@ -19,6 +19,7 @@ from fim_coder.evaluation.humaneval_infilling import (
 )
 from fim_coder.evaluation.inference import (
     attach_adapter,
+    budget_fim_prompt,
     build_fim_prompt,
     generate_completions,
     load_eval_model,
@@ -43,13 +44,27 @@ def load_held_out(cfg: HarnessConfig) -> tuple[list[dict], int]:
     return (rows if limit is None else rows[:limit]), len(rows)
 
 
-def _humaneval(
-    tasks: list[dict], generate: Callable[[list[str]], list[str]], cfg: HarnessConfig
-) -> dict:
+def _format_eval_prompt(
+    prefix: str, suffix: str, tokenizer: Any, cfg: HarnessConfig
+) -> str:
     tokens = cfg.model.fim_tokens
+    max_prompt_tokens = max(1, cfg.model.max_length - cfg.evaluation.max_new_tokens)
+    prompt = budget_fim_prompt(prefix, suffix, tokenizer, tokens, max_prompt_tokens)
+    if prompt is None:
+        prompt = budget_fim_prompt(prefix, suffix, tokenizer, tokens, cfg.model.max_length)
+    return prompt if prompt is not None else build_fim_prompt(prefix, suffix, tokens)
 
+
+def _humaneval(
+    tasks: list[dict],
+    generate: Callable[[list[str]], list[str]],
+    tokenizer: Any,
+    cfg: HarnessConfig,
+) -> dict:
     def fim_generate(pairs: list[tuple[str, str]]) -> list[str]:
-        return generate([build_fim_prompt(prefix, suffix, tokens) for prefix, suffix in pairs])
+        return generate(
+            [_format_eval_prompt(prefix, suffix, tokenizer, cfg) for prefix, suffix in pairs]
+        )
 
     return evaluate_humaneval_infilling(tasks, fim_generate)
 
@@ -163,18 +178,18 @@ def run(cfg: HarnessConfig) -> Path:
             tokens=tokens,
         )
 
-    prompts = [build_fim_prompt(s["prefix"], s["suffix"], tokens) for s in samples]
+    prompts = [_format_eval_prompt(s["prefix"], s["suffix"], tokenizer, cfg) for s in samples]
     predictions: dict[str, list[str] | None] = {"base": generate(prompts), "finetuned": None}
     he_results: dict[str, dict | None] = {"base": None, "finetuned": None}
     if tasks is not None:
-        he_results["base"] = _humaneval(tasks, generate, cfg)
+        he_results["base"] = _humaneval(tasks, generate, tokenizer, cfg)
 
     # The adapter wraps the base model in place, so every base pass runs first.
     if adapter is not None:
         model = attach_adapter(model, adapter)
         predictions["finetuned"] = generate(prompts)
         if tasks is not None:
-            he_results["finetuned"] = _humaneval(tasks, generate, cfg)
+            he_results["finetuned"] = _humaneval(tasks, generate, tokenizer, cfg)
 
     rows = []
     for i, sample in enumerate(samples):

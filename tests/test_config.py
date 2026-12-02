@@ -27,6 +27,8 @@ def test_loads_reth_config():
     assert cfg.datagen.ast_ratio == 0.5
     assert cfg.datagen.random_ratio == 0.5
     assert cfg.datagen.train_split == 0.98
+    assert cfg.datagen.val_split == pytest.approx(0.024)
+    assert cfg.training.learning_rate == pytest.approx(5e-5)
     assert cfg.evaluation.max_samples is None
     assert cfg.evaluation.run_humaneval_infilling is True
 
@@ -51,6 +53,14 @@ def test_rejects_ratio_out_of_range():
 def test_rejects_bad_train_split(split):
     raw = _base_raw()
     raw["datagen"]["train_split"] = split
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize("val_split", [-0.1, 0.98, 1.0])
+def test_rejects_bad_val_split(val_split):
+    raw = _base_raw()
+    raw["datagen"]["val_split"] = val_split
     with pytest.raises(ValidationError):
         HarnessConfig.model_validate(raw)
 
