@@ -77,7 +77,8 @@ def attach_adapter(model: Any, adapter_path: Path) -> Any:
     return model
 
 
-def _until_stop_id(ids: list[int], stop_ids: set[int]) -> tuple[list[int], bool]:
+def cut_at_stop_ids(ids: list[int], stop_ids: set[int]) -> tuple[list[int], bool]:
+    """Drop everything from the first stop id; report whether one was found."""
     for i, token_id in enumerate(ids):
         if token_id in stop_ids:
             return ids[:i], True
@@ -117,7 +118,7 @@ def generate_completions(
                 )
             prompt_len = enc["input_ids"].shape[1]
             for row in out[:, prompt_len:].tolist():
-                ids, _ = _until_stop_id(row, stop_ids)
+                ids, _ = cut_at_stop_ids(row, stop_ids)
                 text = decode_preserving_whitespace(tokenizer, ids, skip_special_tokens=False)
                 completions.append(clean_completion(text, tokens, tokenizer.eos_token))
     finally:
