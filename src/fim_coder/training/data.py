@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fim_coder.config import HarnessConfig
-from fim_coder.datagen.fim import budget_fim_example
+from fim_coder.datagen.fim import budget_fim_examples_batch
 
 REQUIRED_FIM_COLUMNS = ("prefix", "suffix", "middle")
 
@@ -100,33 +100,15 @@ def prepare_fim_dataset(
     """
     from datasets import Dataset
 
-    prompts: list[str] = []
-    completions: list[str] = []
-    total_lens: list[int] = []
-    sup_lens: list[int] = []
-    dropped = 0
-    tokens = cfg.model.fim_tokens
-    max_length = cfg.model.max_length
-
-    for row in dataset:
-        pair = budget_fim_example(
-            row["prefix"],
-            row["middle"],
-            row["suffix"],
-            tokenizer,
-            tokens,
-            max_length,
-        )
-        if pair is None:
-            dropped += 1
-            continue
-        prompt, completion = pair
-        prompt_ids = tokenizer.encode(prompt, add_special_tokens=True)
-        full_ids = tokenizer.encode(prompt + completion, add_special_tokens=True)
-        prompts.append(prompt)
-        completions.append(completion)
-        total_lens.append(len(full_ids))
-        sup_lens.append(len(full_ids) - len(prompt_ids))
+    prompts, completions, prompt_lens, total_lens, dropped = budget_fim_examples_batch(
+        dataset["prefix"],
+        dataset["middle"],
+        dataset["suffix"],
+        tokenizer,
+        cfg.model.fim_tokens,
+        cfg.model.max_length,
+    )
+    sup_lens = [t - p for t, p in zip(total_lens, prompt_lens)]
 
     kept = len(prompts)
     sorted_totals = sorted(total_lens)
