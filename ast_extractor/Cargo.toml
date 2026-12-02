@@ -1,0 +1,27 @@
+[package]
+name = "ast_extractor"
+version = "0.1.0"
+edition = "2021"
+description = "Extracts Rust AST node spans from a repository as NDJSON."
+publish = false
+
+[lib]
+name = "ast_extractor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ast_extractor"
+path = "src/main.rs"
+
+[dependencies]
+globset = "0.4"
+ignore = "0.4"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+syn = { version = "2", features = ["full"] }
+
+[dev-dependencies]
+tempfile = "3"
