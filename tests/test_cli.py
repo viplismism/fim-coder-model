@@ -1,10 +1,13 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from fim_coder.cli import STAGES, main
 
-STUB_STAGES = sorted(set(STAGES) - {"datagen"})
+STUB_STAGES = sorted(set(STAGES) - {"datagen", "train"})
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RETH_CONFIG = str(REPO_ROOT / "configs" / "reth.yaml")
@@ -46,3 +49,31 @@ def test_non_mapping_config_fails_cleanly(tmp_path, capsys):
     bad.write_text("- just\n- a list\n", encoding="utf-8")
     assert main(["validate", "--config", str(bad)]) != 0
     assert "YAML mapping" in capsys.readouterr().err
+
+
+def test_malformed_yaml_fails_cleanly(tmp_path, capsys):
+    bad = tmp_path / "broken.yaml"
+    bad.write_text("repo: {name: x, language: rust\nmodel: [unclosed\n", encoding="utf-8")
+    assert main(["validate", "--config", str(bad)]) == 1
+    assert "invalid config" in capsys.readouterr().err
+
+
+def test_train_without_data_fails_cleanly(tmp_path, capsys):
+    raw = yaml.safe_load(Path(RETH_CONFIG).read_text(encoding="utf-8"))
+    raw["datagen"]["output_dir"] = str(tmp_path / "no-data")
+    cfg = tmp_path / "nodata.yaml"
+    cfg.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    assert main(["train", "--config", str(cfg)]) == 1
+    assert "fim-coder datagen" in capsys.readouterr().err
+
+
+def test_validate_and_datagen_do_not_import_ml_stack():
+    code = (
+        "import sys; from fim_coder.cli import main; "
+        f"rc = main(['validate', '--config', {RETH_CONFIG!r}]); "
+        "import fim_coder.datagen, fim_coder.tokenizer; "
+        "heavy = {'torch', 'transformers', 'trl', 'peft'} & set(sys.modules); "
+        "sys.exit(rc or (3 if heavy else 0))"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False)
+    assert proc.returncode == 0, proc.stderr
