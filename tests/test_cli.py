@@ -7,7 +7,7 @@ import yaml
 
 from fim_coder.cli import STAGES, main
 
-STUB_STAGES = sorted(set(STAGES) - {"datagen", "train"})
+STUB_STAGES = sorted(set(STAGES) - {"datagen", "train", "eval"})
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RETH_CONFIG = str(REPO_ROOT / "configs" / "reth.yaml")
@@ -72,8 +72,17 @@ def test_validate_and_datagen_do_not_import_ml_stack():
         "import sys; from fim_coder.cli import main; "
         f"rc = main(['validate', '--config', {RETH_CONFIG!r}]); "
         "import fim_coder.datagen, fim_coder.tokenizer; "
-        "heavy = {'torch', 'transformers', 'trl', 'peft'} & set(sys.modules); "
+        "heavy = {'torch', 'transformers', 'trl', 'peft', 'datasets'} & set(sys.modules); "
         "sys.exit(rc or (3 if heavy else 0))"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_eval_without_test_data_fails_cleanly(tmp_path, capsys):
+    raw = yaml.safe_load(Path(RETH_CONFIG).read_text(encoding="utf-8"))
+    raw["datagen"]["output_dir"] = str(tmp_path / "no-data")
+    cfg = tmp_path / "nodata.yaml"
+    cfg.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    assert main(["eval", "--config", str(cfg)]) == 1
+    assert "fim-coder datagen" in capsys.readouterr().err
