@@ -297,45 +297,9 @@ def test_run_dirs_do_not_collide(tmp_path, mocked):
 # --- real tiny-model smoke test (CPU, offline) ----------------------------------------
 
 
-def _build_tiny_model(model_dir: Path) -> None:
-    from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
-    from transformers import LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
-
-    specials = ["<eos>", *QWEN_TOKENS.values()]
-    tok = Tokenizer(models.BPE())
-    tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
-    tok.decoder = decoders.ByteLevel()
-    trainer = trainers.BpeTrainer(
-        vocab_size=400,
-        special_tokens=specials,
-        initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
-    )
-    tok.train_from_iterator([r["text"] for r in fim_rows(50)], trainer)
-    hf_tok = PreTrainedTokenizerFast(
-        tokenizer_object=tok,
-        eos_token="<eos>",
-        additional_special_tokens=list(QWEN_TOKENS.values()),
-    )
-    hf_tok.save_pretrained(model_dir)
-
-    config = LlamaConfig(
-        vocab_size=len(hf_tok),
-        hidden_size=32,
-        intermediate_size=64,
-        num_hidden_layers=2,
-        num_attention_heads=4,
-        num_key_value_heads=4,
-        max_position_embeddings=256,
-        eos_token_id=hf_tok.eos_token_id,
-    )
-    torch.manual_seed(0)
-    LlamaForCausalLM(config).save_pretrained(model_dir)
-
-
-def test_tiny_model_cpu_smoke(tmp_path):
+def test_tiny_model_cpu_smoke(tmp_path, tiny_model_dir, cpu_env):
     """Real SFTTrainer + PEFT run on a 2-layer random model, forced onto CPU."""
-    model_dir = tmp_path / "tiny-model"
-    _build_tiny_model(model_dir)
+    model_dir = tiny_model_dir
 
     cfg = make_cfg(
         tmp_path,
@@ -359,11 +323,10 @@ def test_tiny_model_cpu_smoke(tmp_path):
     config_path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
     write_dataset(HarnessConfig.model_validate(raw), n_train=8, n_test=4)
 
-    env = {**os.environ, "CUDA_VISIBLE_DEVICES": "", "WANDB_DISABLED": "true"}
     proc = subprocess.run(
         [sys.executable, "-m", "fim_coder.cli", "train", "--config", str(config_path)],
         cwd=tmp_path,
-        env=env,
+        env=cpu_env,
         check=False,
         capture_output=True,
         text=True,
