@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from fim_coder.cli import STAGES, main
+from fim_coder.cli import main
 
-STUB_STAGES = sorted(set(STAGES) - {"datagen", "train", "eval"})
+STUB_STAGES = ["report"]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RETH_CONFIG = str(REPO_ROOT / "configs" / "reth.yaml")
@@ -72,7 +72,8 @@ def test_validate_and_datagen_do_not_import_ml_stack():
         "import sys; from fim_coder.cli import main; "
         f"rc = main(['validate', '--config', {RETH_CONFIG!r}]); "
         "import fim_coder.datagen, fim_coder.tokenizer; "
-        "heavy = {'torch', 'transformers', 'trl', 'peft', 'datasets'} & set(sys.modules); "
+        "heavy = {'torch', 'transformers', 'trl', 'peft', 'datasets', 'fastapi'} "
+        "& set(sys.modules); "
         "sys.exit(rc or (3 if heavy else 0))"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False)
