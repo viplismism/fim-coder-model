@@ -29,8 +29,8 @@ model:
   max_length: 4096
 
 lora:
-  r: 16
-  alpha: 32
+  r: 64
+  alpha: 128
   dropout: 0.05
   bias: none
   target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
@@ -44,11 +44,11 @@ quantization:
 training:
   num_epochs: 1
   per_device_batch_size: 1
-  gradient_accumulation_steps: 16
-  learning_rate: 2.0e-4
+  gradient_accumulation_steps: 8
+  learning_rate: 2.0e-5
   warmup_steps: 100
   lr_scheduler_type: cosine
-  weight_decay: 0.0
+  weight_decay: 0.001
   max_grad_norm: 1.0
   optim: paged_adamw_8bit
   bf16: true
