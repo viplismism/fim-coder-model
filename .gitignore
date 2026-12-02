@@ -19,6 +19,10 @@ results/
 wandb/
 logs/
 
+# Export artifacts (merged weights, GGUF files)
+exports/
+*.gguf
+
 # Data (large generated files)
 data/
 
