@@ -4,6 +4,8 @@ import pytest
 
 from fim_coder.cli import STAGES, main
 
+STUB_STAGES = sorted(set(STAGES) - {"datagen"})
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RETH_CONFIG = str(REPO_ROOT / "configs" / "reth.yaml")
 
@@ -26,7 +28,7 @@ def test_invalid_config_fails_cleanly(tmp_path, capsys):
     assert "invalid config" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("stage", sorted(STAGES))
+@pytest.mark.parametrize("stage", STUB_STAGES)
 def test_stub_stages_exit_nonzero_with_message(stage, capsys):
     code = main([stage, "--config", RETH_CONFIG])
     assert code != 0
