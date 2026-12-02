@@ -122,6 +122,8 @@ class EvaluationConfig(_Section):
     batch_size: int = 8
     max_new_tokens: int = 256
     run_humaneval_infilling: bool = True
+    # Local HumanEval-Infilling JSONL; None downloads the single-line set from the Hub.
+    humaneval_infilling_path: str | None = None
     output_dir: str = "results"
 
 
