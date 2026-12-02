@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import subprocess
 import sys
 from collections.abc import Sequence
 
@@ -82,6 +83,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except NotImplementedError as exc:
         err.print(f"[yellow]{args.command}:[/yellow] not implemented yet ({exc})")
         return 2
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        err.print(f"[red]{args.command} failed:[/red] {exc}")
+        return 1
     return 0
 
 
