@@ -81,9 +81,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     stage = importlib.import_module(STAGES[args.command])
     try:
         stage.run(cfg)
-    except NotImplementedError as exc:
-        err.print(f"[yellow]{args.command}:[/yellow] not implemented yet ({exc})")
-        return 2
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as exc:
         err.print(f"[red]{args.command} failed:[/red] {exc}")
         return 1
