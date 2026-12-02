@@ -134,6 +134,7 @@ def test_sft_config_with_eval_and_wandb(tmp_path):
     assert sft.push_to_hub is False
     assert sft.max_length == cfg.model.max_length == 4096
     assert sft.completion_only_loss is True
+    assert sft.gradient_checkpointing_kwargs == {"use_reentrant": False}
     assert sft.save_total_limit == 3
 
 

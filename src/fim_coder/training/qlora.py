@@ -82,6 +82,9 @@ def build_sft_config(cfg: HarnessConfig, output_dir: Path, *, has_eval: bool) ->
         optim=t.optim,
         bf16=t.bf16,
         gradient_checkpointing=t.gradient_checkpointing,
+        gradient_checkpointing_kwargs=(
+            {"use_reentrant": False} if t.gradient_checkpointing else None
+        ),
         seed=t.seed,
         save_steps=t.save_steps,
         save_total_limit=3,
@@ -110,6 +113,10 @@ def load_model(cfg: HarnessConfig) -> Any:
         from peft import prepare_model_for_kbit_training
 
         model = prepare_model_for_kbit_training(
-            model, use_gradient_checkpointing=cfg.training.gradient_checkpointing
+            model,
+            use_gradient_checkpointing=cfg.training.gradient_checkpointing,
+            gradient_checkpointing_kwargs=(
+                {"use_reentrant": False} if cfg.training.gradient_checkpointing else None
+            ),
         )
     return model
