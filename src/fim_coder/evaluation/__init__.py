@@ -25,7 +25,7 @@ from fim_coder.evaluation.inference import (
     load_eval_model,
     resolve_adapter_path,
 )
-from fim_coder.evaluation.metrics import aggregate_scores, score
+from fim_coder.evaluation.metrics import aggregate_scores, paired_bootstrap_ci, score
 from fim_coder.tokenizer import load_tokenizer
 
 
@@ -44,9 +44,7 @@ def load_held_out(cfg: HarnessConfig) -> tuple[list[dict], int]:
     return (rows if limit is None else rows[:limit]), len(rows)
 
 
-def _format_eval_prompt(
-    prefix: str, suffix: str, tokenizer: Any, cfg: HarnessConfig
-) -> str:
+def _format_eval_prompt(prefix: str, suffix: str, tokenizer: Any, cfg: HarnessConfig) -> str:
     tokens = cfg.model.fim_tokens
     max_prompt_tokens = max(1, cfg.model.max_length - cfg.evaluation.max_new_tokens)
     prompt = budget_fim_prompt(prefix, suffix, tokenizer, tokens, max_prompt_tokens)
@@ -69,6 +67,27 @@ def _humaneval(
     return evaluate_humaneval_infilling(tasks, fim_generate)
 
 
+def _paired_humaneval(base: dict, finetuned: dict) -> dict:
+    """Delta CI (paired bootstrap over tasks) and the 2x2 pass/fail table."""
+    base_ids = [r["task_id"] for r in base["results"]]
+    if base_ids != [r["task_id"] for r in finetuned["results"]]:
+        raise ValueError("base and fine-tuned HumanEval results cover different tasks")
+    pairs = [
+        (r["passed"], f["passed"])
+        for r, f in zip(base["results"], finetuned["results"], strict=True)
+    ]
+    diffs = [float(f) - float(b) for b, f in pairs]
+    return {
+        "delta_ci95": paired_bootstrap_ci({"delta": diffs})["delta"],
+        "paired_outcomes": {
+            "both_pass": sum(b and f for b, f in pairs),
+            "base_only": sum(b and not f for b, f in pairs),
+            "finetuned_only": sum(f and not b for b, f in pairs),
+            "neither": sum(not b and not f for b, f in pairs),
+        },
+    }
+
+
 def _humaneval_summary(base: dict | None, finetuned: dict | None, skipped: str | None) -> dict:
     if skipped is not None:
         return {"status": "skipped", "reason": skipped}
@@ -76,17 +95,19 @@ def _humaneval_summary(base: dict | None, finetuned: dict | None, skipped: str |
     def public(r: dict | None) -> dict | None:
         return None if r is None else {k: v for k, v in r.items() if k != "results"}
 
-    delta = None
-    if base is not None and finetuned is not None:
-        delta = round(finetuned["pass_at_1"] - base["pass_at_1"], 4)
-    return {
+    summary = {
         "status": "ok",
         "benchmark": BENCHMARK,
         "metric": "pass@1 (greedy, unit tests executed)",
+        "ci_method": "95% Wilson score interval per model; paired bootstrap over tasks for delta",
         "base": public(base),
         "finetuned": public(finetuned),
-        "delta_pass_at_1": delta,
+        "delta_pass_at_1": None,
     }
+    if base is not None and finetuned is not None:
+        summary["delta_pass_at_1"] = round(finetuned["pass_at_1"] - base["pass_at_1"], 4)
+        summary |= _paired_humaneval(base, finetuned)
+    return summary
 
 
 def _write_humaneval_results(path: Path, per_model: dict[str, dict | None]) -> None:

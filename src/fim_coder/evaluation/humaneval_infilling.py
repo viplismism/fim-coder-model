@@ -18,6 +18,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from fim_coder.evaluation.metrics import wilson_interval
+
 HF_REPO = "loubnabnl/humaneval_infilling"
 HF_FILE = "data/HumanEval-SingleLineInfilling.jsonl"
 BENCHMARK = "HumanEval-SingleLineInfilling"
@@ -91,6 +93,7 @@ def evaluate_humaneval_infilling(
         "num_tasks": n,
         "passed": passed,
         "pass_at_1": round(passed / n, 4) if n else 0.0,
+        "ci95": wilson_interval(passed, n),
         "results": [
             {"task_id": t["task_id"], "passed": ok, "completion": c}
             for t, c, ok in zip(tasks, completions, passed_flags, strict=True)
