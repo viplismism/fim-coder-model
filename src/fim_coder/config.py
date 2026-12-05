@@ -127,6 +127,9 @@ class EvaluationConfig(_Section):
     run_humaneval_infilling: bool = True
     # Local HumanEval-Infilling JSONL; None downloads the single-line set from the Hub.
     humaneval_infilling_path: str | None = None
+    # Append predictions to <output_dir>/<repo>/cache/ after every batch and reuse them,
+    # so an interrupted eval resumes. Delete the cache dir (or set false) to regenerate.
+    cache_predictions: bool = True
     output_dir: str = "results"
 
 

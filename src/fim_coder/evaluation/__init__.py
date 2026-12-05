@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from fim_coder.config import HarnessConfig
+from fim_coder.evaluation.cache import PhaseCache, adapter_fingerprint, generation_fingerprint
 from fim_coder.evaluation.humaneval_infilling import (
     BENCHMARK,
     HumanEvalUnavailableError,
@@ -53,18 +53,76 @@ def _format_eval_prompt(prefix: str, suffix: str, tokenizer: Any, cfg: HarnessCo
     return prompt if prompt is not None else build_fim_prompt(prefix, suffix, tokens)
 
 
-def _humaneval(
-    tasks: list[dict],
-    generate: Callable[[list[str]], list[str]],
-    tokenizer: Any,
-    cfg: HarnessConfig,
-) -> dict:
-    def fim_generate(pairs: list[tuple[str, str]]) -> list[str]:
-        return generate(
-            [_format_eval_prompt(prefix, suffix, tokenizer, cfg) for prefix, suffix in pairs]
+def _humaneval(tasks: list[dict], completions: list[str]) -> dict:
+    """Execute HumanEval tests for already-generated completions (one per task, in order)."""
+    by_pair = {(t["prompt"], t["suffix"]): c for t, c in zip(tasks, completions, strict=True)}
+    return evaluate_humaneval_infilling(tasks, lambda pairs: [by_pair[p] for p in pairs])
+
+
+class _Generator:
+    """Loads the model only when a phase still has prompts to generate.
+
+    Base phases must all finish before the adapter is attached, because PEFT wraps
+    the base model in place.
+    """
+
+    def __init__(self, cfg: HarnessConfig, tokenizer: Any, adapter: Path | None) -> None:
+        self.cfg, self.tokenizer, self.adapter = cfg, tokenizer, adapter
+        self.model: Any = None
+        self.adapter_attached = False
+
+    def __call__(self, variant: str, prompts: list[str]) -> list[str]:
+        if self.model is None:
+            self.model = load_eval_model(self.cfg)
+        if variant == "finetuned" and not self.adapter_attached:
+            self.model = attach_adapter(self.model, self.adapter)
+            self.adapter_attached = True
+        elif variant == "base" and self.adapter_attached:
+            raise RuntimeError("base-model generation requested after the adapter was attached")
+        ev = self.cfg.evaluation
+        return generate_completions(
+            self.model,
+            self.tokenizer,
+            prompts,
+            batch_size=ev.batch_size,
+            max_new_tokens=ev.max_new_tokens,
+            tokens=self.cfg.model.fim_tokens,
         )
 
-    return evaluate_humaneval_infilling(tasks, fim_generate)
+
+def _run_phase(
+    phase: str,
+    variant: str,
+    prompts: list[str],
+    cache: PhaseCache,
+    generate: _Generator,
+    batch_size: int,
+    console: Console,
+) -> tuple[list[str], dict]:
+    """Generate what the cache is missing, one batch at a time, and return all completions."""
+    unique = len(set(prompts))
+    todo = cache.missing(prompts)
+    stats = {"prompts": unique, "reused": unique - len(todo), "generated": len(todo)}
+    if cache.discarded:
+        stats["discarded_stale"] = cache.discarded
+        console.print(
+            f"{phase}: settings changed since the cached run; discarded {cache.discarded} "
+            "stale predictions",
+            markup=False,
+        )
+    if stats["reused"]:
+        console.print(
+            f"{phase}: reusing {stats['reused']}/{unique} cached predictions", markup=False
+        )
+
+    batches = [todo[i : i + batch_size] for i in range(0, len(todo), batch_size)]
+    report_every = max(1, len(batches) // 10)
+    for n, batch in enumerate(batches, 1):
+        cache.add(batch, generate(variant, batch))
+        if n % report_every == 0 or n == len(batches):
+            done = stats["reused"] + min(n * batch_size, len(todo))
+            console.print(f"{phase}: {done}/{unique} predictions", markup=False)
+    return [cache.get(p) for p in prompts], stats
 
 
 def _paired_humaneval(base: dict, finetuned: dict) -> dict:
@@ -171,7 +229,6 @@ def run(cfg: HarnessConfig) -> Path:
     """Evaluate base (and fine-tuned, if an adapter exists); return ``eval_summary.json``."""
     console = Console()
     ev = cfg.evaluation
-    tokens = cfg.model.fim_tokens
 
     samples, total = load_held_out(cfg)
     adapter = resolve_adapter_path(cfg)
@@ -186,31 +243,44 @@ def run(cfg: HarnessConfig) -> Path:
         except HumanEvalUnavailableError as exc:
             skipped = str(exc)
 
-    tokenizer = load_tokenizer(cfg.model)
-    model: Any = load_eval_model(cfg)
+    out_dir = Path(ev.output_dir) / cfg.repo.name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = out_dir / "cache" if ev.cache_predictions else None
 
-    def generate(prompts: list[str]) -> list[str]:
-        return generate_completions(
-            model,
-            tokenizer,
-            prompts,
-            batch_size=ev.batch_size,
-            max_new_tokens=ev.max_new_tokens,
-            tokens=tokens,
-        )
+    tokenizer = load_tokenizer(cfg.model)
+    generate = _Generator(cfg, tokenizer, adapter)
+    fingerprints = {"base": generation_fingerprint(cfg)}
+    if adapter is not None:
+        fingerprints["finetuned"] = fingerprints["base"] | {"adapter": adapter_fingerprint(adapter)}
 
     prompts = [_format_eval_prompt(s["prefix"], s["suffix"], tokenizer, cfg) for s in samples]
-    predictions: dict[str, list[str] | None] = {"base": generate(prompts), "finetuned": None}
-    he_results: dict[str, dict | None] = {"base": None, "finetuned": None}
-    if tasks is not None:
-        he_results["base"] = _humaneval(tasks, generate, tokenizer, cfg)
+    he_prompts = (
+        [_format_eval_prompt(t["prompt"], t["suffix"], tokenizer, cfg) for t in tasks]
+        if tasks is not None
+        else []
+    )
 
-    # The adapter wraps the base model in place, so every base pass runs first.
-    if adapter is not None:
-        model = attach_adapter(model, adapter)
-        predictions["finetuned"] = generate(prompts)
-        if tasks is not None:
-            he_results["finetuned"] = _humaneval(tasks, generate, tokenizer, cfg)
+    # Phase order matters: every base phase runs before the adapter is attached.
+    variants = ["base"] + (["finetuned"] if adapter is not None else [])
+    predictions: dict[str, list[str] | None] = {"base": None, "finetuned": None}
+    he_results: dict[str, dict | None] = {"base": None, "finetuned": None}
+    cache_stats: dict[str, dict] = {}
+    for variant in variants:
+        for kind, phase_prompts in (("heldout", prompts), ("humaneval", he_prompts)):
+            if kind == "humaneval" and tasks is None:
+                continue
+            phase = f"{kind}.{variant}"
+            cache = PhaseCache(
+                cache_dir / f"{phase}.jsonl" if cache_dir else None,
+                fingerprints[variant] | {"phase": phase},
+            )
+            completions, cache_stats[phase] = _run_phase(
+                phase, variant, phase_prompts, cache, generate, ev.batch_size, console
+            )
+            if kind == "heldout":
+                predictions[variant] = completions
+            else:
+                he_results[variant] = _humaneval(tasks, completions)
 
     rows = []
     for i, sample in enumerate(samples):
@@ -231,8 +301,6 @@ def run(cfg: HarnessConfig) -> Path:
             row |= {f"{name}_{k}": v for k, v in score(preds[i], sample["middle"]).items()}
         rows.append(row)
 
-    out_dir = Path(ev.output_dir) / cfg.repo.name
-    out_dir.mkdir(parents=True, exist_ok=True)
     with (out_dir / "eval_samples.jsonl").open("w", encoding="utf-8", newline="\n") as fh:
         fh.writelines(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
     if tasks is not None:
@@ -249,6 +317,11 @@ def run(cfg: HarnessConfig) -> Path:
         "humaneval_infilling": _humaneval_summary(
             he_results["base"], he_results["finetuned"], skipped
         ),
+        "prediction_cache": {
+            "enabled": cache_dir is not None,
+            "dir": str(cache_dir) if cache_dir is not None else None,
+            "phases": cache_stats,
+        },
     }
     summary_path = out_dir / "eval_summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", "utf-8")
