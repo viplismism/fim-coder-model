@@ -45,6 +45,18 @@ def _delta_class(value: float | None) -> str:
     return "up" if points > 0 else "down"
 
 
+def _ci(bucket: dict, key: str, name: str) -> list[float] | None:
+    return ((bucket.get("ci95") or {}).get(key) or {}).get(name)
+
+
+def _ci_pct(ci: list[float] | None) -> str:
+    return "" if not ci else f"[{ci[0] * 100:.1f}, {ci[1] * 100:.1f}]"
+
+
+def _ci_delta(ci: list[float] | None) -> str:
+    return "" if not ci else f"[{ci[0] * 100:+.1f}, {ci[1] * 100:+.1f}]"
+
+
 def _metric(bucket: dict, model: str, name: str) -> float | None:
     return (bucket.get(model) or {}).get(name)
 
@@ -125,22 +137,32 @@ def embed_json(data: object) -> str:
 # --- static sections ----------------------------------------------------------------------
 
 
-def _card(title: str, rows: list[tuple[str, str, str]], note: str = "") -> str:
-    body = "".join(
-        f'<div class="kv"><span>{escape(k)}</span><b class="{cls}">{escape(v)}</b></div>'
-        for k, v, cls in rows
-    )
+def _card(title: str, rows: list[tuple[str, ...]], note: str = "") -> str:
+    """Rows are ``(label, value, css_class)`` plus an optional muted CI string."""
+    parts = []
+    for k, v, cls, *rest in rows:
+        sub = rest[0] if rest else ""
+        sub_html = f'<small class="ci">{escape(sub)}</small>' if sub else ""
+        parts.append(
+            f'<div class="kv"><span>{escape(k)}</span><b class="{cls}">{escape(v)}{sub_html}</b></div>'
+        )
+    body = "".join(parts)
     note_html = f'<p class="note">{escape(note)}</p>' if note else ""
     return f'<section class="card"><h3>{escape(title)}</h3>{body}{note_html}</section>'
 
 
 def _metric_card(title: str, bucket: dict, name: str, has_ft: bool) -> str:
-    rows = [("Base", _pct(_metric(bucket, "base", name)), "")]
+    rows = [("Base", _pct(_metric(bucket, "base", name)), "", _ci_pct(_ci(bucket, "base", name)))]
     if has_ft:
         d = _metric(bucket, "delta", name)
         rows += [
-            ("Fine-tuned", _pct(_metric(bucket, "finetuned", name)), ""),
-            ("Δ", _delta(d), _delta_class(d)),
+            (
+                "Fine-tuned",
+                _pct(_metric(bucket, "finetuned", name)),
+                "",
+                _ci_pct(_ci(bucket, "finetuned", name)),
+            ),
+            ("Δ", _delta(d), _delta_class(d), _ci_delta(_ci(bucket, "delta", name))),
         ]
     return _card(title, rows)
 
@@ -151,10 +173,10 @@ def _group_card(groups: dict, has_ft: bool) -> str:
         b = groups.get(g) or {}
         label = f"{g.upper() if g == 'ast' else 'Random'} ({b.get('count', 0)})"
         if has_ft:
-            d = _metric(b, "delta", "edit_similarity")
-            rows.append((f"{label} Δ Edit Sim", _delta(d), _delta_class(d)))
-            d = _metric(b, "delta", "exact_match")
-            rows.append((f"{label} Δ EM", _delta(d), _delta_class(d)))
+            for name, short in (("edit_similarity", "Edit Sim"), ("exact_match", "EM")):
+                d = _metric(b, "delta", name)
+                ci = _ci_delta(_ci(b, "delta", name))
+                rows.append((f"{label} Δ {short}", _delta(d), _delta_class(d), ci))
         else:
             rows.append((f"{label} Edit Sim", _pct(_metric(b, "base", "edit_similarity")), ""))
     return _card("AST vs. random spans", rows)
@@ -168,24 +190,25 @@ def _humaneval_card(he: dict) -> str:
             he.get("reason") or "not run",
         )
     base, ft = he.get("base") or {}, he.get("finetuned")
-    rows = [
-        (
-            "Base",
-            f"{_pct(base.get('pass_at_1'))} ({base.get('passed')}/{base.get('num_tasks')})",
-            "",
-        )
-    ]
+    rows = [("Base", _pct(base.get("pass_at_1")), "", _ci_pct(base.get("ci95")))]
+    counts = [f"base {base.get('passed')}/{base.get('num_tasks')}"]
     if ft:
         d = he.get("delta_pass_at_1")
         rows += [
-            (
-                "Fine-tuned",
-                f"{_pct(ft.get('pass_at_1'))} ({ft.get('passed')}/{ft.get('num_tasks')})",
-                "",
-            ),
-            ("Δ", _delta(d), _delta_class(d)),
+            ("Fine-tuned", _pct(ft.get("pass_at_1")), "", _ci_pct(ft.get("ci95"))),
+            ("Δ", _delta(d), _delta_class(d), _ci_delta(he.get("delta_ci95"))),
         ]
-    note = f"{he.get('benchmark', 'HumanEval-Infilling')}: unit tests executed, greedy decoding"
+        counts.append(f"fine-tuned {ft.get('passed')}/{ft.get('num_tasks')}")
+    note = (
+        f"{he.get('benchmark', 'HumanEval-Infilling')}: unit tests executed, greedy decoding. "
+        f"Passed: {', '.join(counts)}."
+    )
+    paired = he.get("paired_outcomes")
+    if paired:
+        note += (
+            f" Only base passes {paired['base_only']}, only fine-tuned passes "
+            f"{paired['finetuned_only']}."
+        )
     return _card("HumanEval-Infilling pass@1", rows, note)
 
 
@@ -216,11 +239,26 @@ def _svg_chart(title: str, rows: list[tuple[str, int, dict]], name: str, models:
             value = _metric(bucket, model, name)
             w = 0 if value is None else max(value * bar_w, 1.5)
             y = y0 + j * bar_h
+            ci = _ci(bucket, model, name)
             tip = f"{label} · {MODEL_LABELS[model]}: {_pct(value)}"
+            if ci:
+                tip += f" (95% CI {_ci_pct(ci)})"
             parts.append(
                 f'<rect class="bar {model}" x="{label_w}" y="{y}" width="{w:.1f}" '
                 f'height="{bar_h - 3}" rx="2"><title>{escape(tip)}</title></rect>'
-                f'<text class="val" x="{label_w + w + 5:.1f}" y="{y + bar_h - 4}">'
+            )
+            text_x = label_w + w + 5
+            if ci:
+                lo_x, hi_x = label_w + ci[0] * bar_w, label_w + ci[1] * bar_w
+                mid = y + (bar_h - 3) / 2
+                parts.append(
+                    f'<path class="whisker" d="M{lo_x:.1f} {mid:.1f}H{hi_x:.1f}'
+                    f"M{lo_x:.1f} {mid - 3:.1f}V{mid + 3:.1f}"
+                    f'M{hi_x:.1f} {mid - 3:.1f}V{mid + 3:.1f}"/>'
+                )
+                text_x = max(text_x, hi_x + 5)
+            parts.append(
+                f'<text class="val" x="{text_x:.1f}" y="{y + bar_h - 4}">'
                 f"{escape(_pct(value))}</text>"
             )
     parts.append("</svg>")
@@ -249,10 +287,18 @@ def _table(metrics: dict, has_ft: bool) -> str:
         cells = [f"<td><code>{escape(label)}</code></td>", f"<td class=num>{count}</td>"]
         for name in ("exact_match", "edit_similarity"):
             d = _metric(b, "delta", name) if has_ft else None
+            d_ci = _ci_delta(_ci(b, "delta", name)) if has_ft else ""
+            d_ci_html = f'<small class="ci">{escape(d_ci)}</small>' if d_ci else ""
+            base_tip = _ci_pct(_ci(b, "base", name))
+            ft_tip = _ci_pct(_ci(b, "finetuned", name)) if has_ft else ""
             cells += [
-                f"<td class=num>{_pct(_metric(b, 'base', name))}</td>",
-                f"<td class=num>{_pct(_metric(b, 'finetuned', name)) if has_ft else '—'}</td>",
-                f'<td class="num {_delta_class(d)}">{_delta(d)}</td>',
+                f'<td class=num title="95% CI {base_tip}">{_pct(_metric(b, "base", name))}</td>'
+                if base_tip
+                else f"<td class=num>{_pct(_metric(b, 'base', name))}</td>",
+                f'<td class=num title="95% CI {ft_tip}">{_pct(_metric(b, "finetuned", name))}</td>'
+                if ft_tip
+                else f"<td class=num>{_pct(_metric(b, 'finetuned', name)) if has_ft else '—'}</td>",
+                f'<td class="num {_delta_class(d)}">{_delta(d)}{d_ci_html}</td>',
             ]
         group_row = ' class="grp"' if ":" not in label else ""
         rows.append(f"<tr{group_row}>{''.join(cells)}</tr>")
@@ -288,6 +334,9 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-s
 .kv span{color:var(--muted)}.kv b{font-variant-numeric:tabular-nums}
 .up{color:var(--up)}.down{color:var(--down)}.flat,.muted{color:var(--muted)}
 .note{margin:8px 0 0;color:var(--muted);font-size:12px}
+.ci{color:var(--muted);font-weight:400;font-size:11px;margin-left:6px}
+td .ci{display:block;margin-left:0}
+.chart .whisker{stroke:var(--ink);stroke-width:1;opacity:.55;fill:none}
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px}
 figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 figcaption{font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
@@ -469,6 +518,13 @@ def render_report(summary: dict, rows: list[dict]) -> str:
             _humaneval_card(he),
         ]
     )
+    ci_note = ""
+    if metrics.get("ci"):
+        ci_note = (
+            " Brackets and chart whiskers are 95% confidence intervals: a paired bootstrap over "
+            f"held-out samples ({metrics['ci'].get('n_boot')} resamples) for exact match and edit "
+            "similarity, and Wilson intervals for pass@1 (paired bootstrap over tasks for its Δ)."
+        )
     chart_rows = _chart_rows(metrics)
     charts = _svg_chart("Edit similarity", chart_rows, "edit_similarity", models) + _svg_chart(
         "Exact match", chart_rows, "exact_match", models
@@ -511,7 +567,7 @@ def render_report(summary: dict, rows: list[dict]) -> str:
 </div>
 <p class="note-top">Exact match and edit similarity compare completion text with the held-out
 middle; nothing is executed. pass@1 is reported only for HumanEval-Infilling, where unit tests
-are run.</p>
+are run.{escape(ci_note)}</p>
 </header>
 <div class="cards">{cards}</div>
 
