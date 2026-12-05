@@ -136,7 +136,8 @@ def test_report_is_self_contained_and_complete():
 
     # pass@1 belongs to HumanEval only, never to the string-matching sections
     he_card = html[html.index("HumanEval-Infilling pass@1") :]
-    assert "62.9% (650/1033)" in he_card and "-1.0 pts" in he_card
+    assert "62.9%" in he_card and "-1.0 pts" in he_card
+    assert "base 650/1033, fine-tuned 640/1033" in he_card
     breakdown = html[html.index("<h2>Breakdown</h2>") : html.index("<h2>Sample explorer</h2>")]
     charts = html[html.index("<h2>By span type</h2>") : html.index("<h2>Breakdown</h2>")]
     assert "pass@" not in breakdown and "pass@" not in charts
@@ -195,6 +196,40 @@ def test_tiny_deltas_render_as_flat_zero():
     assert _delta(0.0123) == "+1.2 pts" and _delta_class(0.0123) == "up"
     assert _delta(-0.05) == "-5.0 pts" and _delta_class(-0.05) == "down"
     assert _delta(None) == "—"
+
+
+def test_confidence_intervals_rendered():
+    rows = make_rows(60)
+    summary = make_summary(rows)
+    summary["humaneval_infilling"] |= {
+        "delta_ci95": [-0.03, 0.011],
+        "paired_outcomes": {
+            "both_pass": 600,
+            "base_only": 50,
+            "finetuned_only": 40,
+            "neither": 343,
+        },
+    }
+    summary["humaneval_infilling"]["base"]["ci95"] = [0.5995, 0.6578]
+    summary["humaneval_infilling"]["finetuned"]["ci95"] = [0.5898, 0.6485]
+    html = render_report(summary, rows)
+    m = summary["metrics"]
+    lo, hi = m["overall"]["ci95"]["delta"]["exact_match"]
+    assert f"[{lo * 100:+.1f}, {hi * 100:+.1f}]" in html  # overall delta EM CI in card and table
+    assert 'class="whisker"' in html
+    assert "95% confidence intervals" in html and "2000 resamples" in html
+    he_card = html[html.index("HumanEval-Infilling pass@1") : html.index("<h2>By span type</h2>")]
+    assert "[60.0, 65.8]" in he_card and "[-3.0, +1.1]" in he_card
+    assert "Only base passes 50, only fine-tuned passes 40" in he_card
+
+
+def test_summary_without_cis_still_renders():
+    rows = make_rows(10)
+    summary = make_summary(rows)
+    summary["metrics"] = aggregate_scores(rows, ci=False)
+    html = render_report(summary, rows)
+    assert 'class="whisker"' not in html and "confidence intervals" not in html
+    assert 'class="ci"' not in html
 
 
 def test_subset_badge():
