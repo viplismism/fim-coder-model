@@ -53,27 +53,19 @@
   ],
   "hero_reel": [
     {
-      "sample_id": 207,
-      "line": 208,
+      "sample_id": 498,
+      "line": 499,
       "compare_base": false,
-      "path": "crates/ethereum/node/src/snap/run.rs",
+      "path": "crates/net/downloaders/src/bodies/task.rs",
       "span_type": "ast:use",
       "edit_sim": 1.0
     },
     {
-      "sample_id": 121,
-      "line": 122,
-      "compare_base": false,
-      "path": "crates/trie/trie/src/verify/mod.rs",
-      "span_type": "random:single_line",
-      "edit_sim": 1.0
-    },
-    {
-      "sample_id": 320,
-      "line": 321,
+      "sample_id": 725,
+      "line": 726,
       "compare_base": true,
-      "path": "crates/concurrency/src/sync/deterministic.rs",
-      "span_type": "ast:function",
+      "path": "crates/rpc/jsonrpsee/core/src/http_helpers.rs",
+      "span_type": "ast:type_alias",
       "edit_sim": 1.0
     },
     {
@@ -85,19 +77,27 @@
       "edit_sim": 0.8571
     },
     {
-      "sample_id": 20,
-      "line": 21,
-      "compare_base": false,
-      "path": "crates/era-utils/src/export/ere.rs",
-      "span_type": "ast:use",
+      "sample_id": 132,
+      "line": 133,
+      "compare_base": true,
+      "path": "crates/ethereum/node/src/snap/run.rs",
+      "span_type": "random:single_line",
       "edit_sim": 1.0
     },
     {
-      "sample_id": 222,
-      "line": 223,
+      "sample_id": 349,
+      "line": 350,
+      "compare_base": false,
+      "path": "crates/rpc/rpc-eth-types/src/simulate.rs",
+      "span_type": "ast:use",
+      "edit_sim": 0.8235
+    },
+    {
+      "sample_id": 320,
+      "line": 321,
       "compare_base": true,
-      "path": "crates/net/network/src/peers.rs",
-      "span_type": "ast:type_alias",
+      "path": "crates/concurrency/src/sync/deterministic.rs",
+      "span_type": "ast:function",
       "edit_sim": 1.0
     },
     {
@@ -107,46 +107,6 @@
       "path": "crates/trie/trie/src/proof_v2/node.rs",
       "span_type": "random:single_line",
       "edit_sim": 0.9
-    },
-    {
-      "sample_id": 510,
-      "line": 511,
-      "compare_base": false,
-      "path": "crates/net/network/src/peers.rs",
-      "span_type": "ast:function",
-      "edit_sim": 1.0
-    },
-    {
-      "sample_id": 587,
-      "line": 588,
-      "compare_base": true,
-      "path": "crates/snap-sync/src/catch_up/store.rs",
-      "span_type": "ast:const",
-      "edit_sim": 1.0
-    },
-    {
-      "sample_id": 272,
-      "line": 273,
-      "compare_base": false,
-      "path": "crates/transaction-pool/src/blobstore/tracker.rs",
-      "span_type": "ast:use",
-      "edit_sim": 1.0
-    },
-    {
-      "sample_id": 507,
-      "line": 508,
-      "compare_base": false,
-      "path": "crates/concurrency/src/sync/deterministic.rs",
-      "span_type": "ast:const",
-      "edit_sim": 0.8824
-    },
-    {
-      "sample_id": 166,
-      "line": 167,
-      "compare_base": true,
-      "path": "crates/net/network/src/peers.rs",
-      "span_type": "random:single_line",
-      "edit_sim": 1.0
     }
   ],
   "files": [

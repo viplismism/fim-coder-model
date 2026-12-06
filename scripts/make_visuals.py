@@ -1222,7 +1222,7 @@ def make_loss_curve_chart(trainer_state: dict, out_dir: Path) -> tuple[Path, Pat
 
 
 # ---------------------------------------------------------------------------
-# Hero video: minimal off-white continuous-scroll reel (1280x720, 30fps, loop)
+# Hero video: minimal off-white continuous-scroll reel (1280x720, 30fps, 45s)
 # ---------------------------------------------------------------------------
 
 _SERIF_CANDIDATES = (
@@ -1245,12 +1245,15 @@ _SPAN_PLAIN_WORDS = {
     "random:multi_line": "a multi-line span",
 }
 
-HERO_BG = "#faf9f5"
-HERO_INK = "#171717"
-HERO_FADED = "#a3a098"
-HERO_SUBTLE = "#d8d5cc"
-HERO_RED = "#b84a4a"
-HERO_RED_FAINT = "#d98c8c"
+HERO_BG = "#f7f5ef"
+HERO_CARD_BG = "#fdfcf9"
+HERO_CARD_BORDER = "#e5e1d8"
+HERO_INK = "#161616"
+HERO_FADED = "#9c988e"
+HERO_SUBTLE = "#d8d4ca"
+HERO_RED = "#b44747"
+HERO_RED_FAINT = "#d99b9b"
+HERO_LABEL_INK = "#57534e"
 
 
 @dataclass(frozen=True)
@@ -1261,27 +1264,22 @@ class ReelCard:
     score_text: str
     prefix_lines: list[str]
     inline_prefix: str
-    adapter_tokens: list[str]
-    overflow_tokens: list[str]
+    adapter_text: str
+    base_text: str
     suffix_lines: list[str]
 
 
 def select_reel_samples(samples: list[dict]) -> list[tuple[int, bool]]:
-    """Select 12 real samples for the hero reel: 8 adapter wins + 4 base-vs-adapter overruns."""
+    """Select 7 compact real samples: 4 adapter wins (mixed 0.82-1.00) + 3 base-vs-adapter."""
     overruns = set(find_overrun_ids(samples))
     curated: list[tuple[int, bool]] = [
-        (207, False),  # ast:use (sim=1.00)
-        (121, False),  # random:single_line (sim=1.00)
-        (320, True),   # ast:function overrun (base vs adapter)
+        (498, False),  # ast:use (sim=1.00)
+        (725, True),   # ast:type_alias overrun (base vs adapter, sim=1.00)
         (244, False),  # ast:function (sim=0.86)
-        (20, False),   # ast:use (sim=1.00)
-        (222, True),   # ast:type_alias overrun (base vs adapter)
+        (132, True),   # random:single_line overrun (base vs adapter, sim=1.00)
+        (349, False),  # ast:use (sim=0.82)
+        (320, True),   # ast:function overrun (base vs adapter, sim=1.00)
         (782, False),  # random:single_line (sim=0.90)
-        (510, False),  # ast:function (sim=1.00)
-        (587, True),   # ast:const overrun (base vs adapter)
-        (272, False),  # ast:use (sim=1.00)
-        (507, False),  # ast:const (sim=0.88)
-        (166, True),   # random:single_line overrun (base vs adapter)
     ]
     if all(
         0 <= idx < len(samples) and (not is_cmp or idx in overruns) for idx, is_cmp in curated
@@ -1290,10 +1288,10 @@ def select_reel_samples(samples: list[dict]) -> list[tuple[int, bool]]:
 
     # Fallback for synthetic test datasets.
     chosen: list[tuple[int, bool]] = []
-    for i in sorted(overruns)[:4]:
+    for i in sorted(overruns)[:3]:
         chosen.append((i, True))
     for i, r in enumerate(samples):
-        if len(chosen) >= min(12, len(samples)):
+        if len(chosen) >= min(7, len(samples)):
             break
         if i not in {idx for idx, _ in chosen} and r["finetuned_edit_sim"] >= 0.7:
             chosen.append((i, False))
@@ -1312,59 +1310,107 @@ def _tokenize_for_typing(text: str) -> list[str]:
     return chunks
 
 
-def _dedent_lines(lines: list[str]) -> list[str]:
+
+
+
+def _wrap_line(text: str, max_chars: int) -> list[str]:
+    """Soft-wrap a single line to at most ``max_chars`` without ever truncating or adding '…'."""
+    if len(text) <= max_chars:
+        return [text]
+    indent_len = len(text) - len(text.lstrip(" "))
+    cont_indent = " " * min(indent_len + 2, 6)
+    out: list[str] = []
+    rest = text
+    first = True
+    while rest:
+        limit = max_chars if first else max(8, max_chars - len(cont_indent))
+        body = rest if first else rest.lstrip(" ")
+        if len(body) <= limit:
+            out.append(body if first else cont_indent + body)
+            break
+        cut = -1
+        for sep in (" ", ", ", "::", "(", "{", "<"):
+            pos = body.rfind(sep, max(4, limit // 3), limit)
+            if pos != -1:
+                cut = pos + len(sep)
+                break
+        if cut <= 0 or cut > limit:
+            cut = limit
+        chunk = body[:cut].rstrip(" ")
+        out.append(chunk if first else cont_indent + chunk)
+        rest = body[cut:].lstrip(" ")
+        first = False
+    return out
+
+
+def _wrap_block(text: str, max_chars: int) -> list[str]:
+    lines: list[str] = []
+    for raw in text.split("\n"):
+        lines.extend(_wrap_line(raw, max_chars))
+    return lines
+
+
+def _dedent_with_lead(lines: list[str]) -> tuple[list[str], int]:
     non_empty = [ln for ln in lines if ln.strip()]
     if not non_empty:
-        return lines
+        return lines, 0
     lead = min(len(ln) - len(ln.lstrip(" ")) for ln in non_empty)
-    return [ln[lead:] if len(ln) >= lead else ln.lstrip(" ") for ln in lines]
+    return [ln[lead:] if len(ln) >= lead else ln.lstrip(" ") for ln in lines], lead
 
 
 def _build_reel_card(sample: dict, sample_id: int, compare_base: bool) -> ReelCard:
     prefix = sample["prefix"]
     suffix = sample["suffix"]
     ft = sample["finetuned_prediction"].rstrip("\n")
-    gt = sample["ground_truth"].rstrip("\n")
     base = sample["base_prediction"].rstrip("\n")
 
     inline_prefix = ""
     if prefix and not prefix.endswith("\n"):
         p_all = prefix.splitlines()
-        inline_prefix = p_all[-1].lstrip(" ") if p_all else ""
+        last_pre = p_all[-1] if p_all else ""
         prior = p_all[:-1]
+        if last_pre.strip():
+            inline_prefix = last_pre.lstrip(" ")
+        else:
+            # Cursor is on an indented empty line: attach that indentation to ft so dedent aligns.
+            ft = last_pre + ft
+            base = last_pre + base
     else:
         prior = prefix.splitlines()
 
+    # Keep at most 2 prefix lines and 1-2 suffix lines.
     pre_lines = [ln for ln in prior[-3:] if ln.strip()][-2:]
     if not pre_lines and prior:
         pre_lines = prior[-2:]
-
-    raw_suf = [ln for ln in suffix.splitlines()[:4] if ln.strip()][:2]
+    suf_limit = 1 if compare_base else 2
+    raw_suf = [ln for ln in suffix.splitlines()[:4] if ln.strip()][:suf_limit]
     ft_lines = ft.splitlines()[:4]
 
-    # Dedent full-line blocks together so relative indentation stays true to the file.
     if inline_prefix:
-        pre_clean = _dedent_lines(pre_lines)
+        pre_clean, lead = _dedent_with_lead(pre_lines)
         ft_clean = "\n".join(ft_lines)
-        suf_clean = _dedent_lines(raw_suf)
+        suf_clean, _ = _dedent_with_lead(raw_suf)
     else:
-        combined = _dedent_lines(pre_lines + ft_lines + raw_suf)
+        combined, lead = _dedent_with_lead(pre_lines + ft_lines + raw_suf)
         n_pre = len(pre_lines)
         n_ft = len(ft_lines)
         pre_clean = combined[:n_pre]
         ft_clean = "\n".join(combined[n_pre : n_pre + n_ft])
         suf_clean = combined[n_pre + n_ft :]
 
-    overflow_tokens: list[str] = []
+    base_clean = ""
     if compare_base:
-        tail = base.removeprefix(gt) if base.startswith(gt) else base
-        tail_lines = [ln for ln in tail.splitlines() if ln.strip()][:4]
-        if tail_lines:
-            overflow_text = "\n" + "\n".join(_dedent_lines(tail_lines))
-            overflow_tokens = _tokenize_for_typing(overflow_text)
+        base_raw = [ln for ln in base.splitlines() if ln.strip()][: len(ft_lines) + 2]
+        if len(base_raw) <= len(ft_lines):
+            base_raw = base.splitlines()[: len(ft_lines) + 2]
+        # Strip the shared context lead so base and fine-tuned align column-for-column.
+        base_aligned = [
+            ln[lead:] if ln.startswith(" " * lead) else ln.lstrip(" ") for ln in base_raw
+        ]
+        base_clean = "\n".join(base_aligned)
 
     span_label = _SPAN_PLAIN_WORDS.get(sample["span_type"], sample["span_type"])
-    caption = f"{span_label} · base vs adapter" if compare_base else span_label
+    caption = f"{span_label} · base vs fine-tuned" if compare_base else span_label
     score_text = f"sim={sample['finetuned_edit_sim']:.2f}"
 
     return ReelCard(
@@ -1374,19 +1420,10 @@ def _build_reel_card(sample: dict, sample_id: int, compare_base: bool) -> ReelCa
         score_text=score_text,
         prefix_lines=pre_clean,
         inline_prefix=inline_prefix,
-        adapter_tokens=_tokenize_for_typing(ft_clean),
-        overflow_tokens=overflow_tokens,
+        adapter_text=ft_clean,
+        base_text=base_clean,
         suffix_lines=suf_clean,
     )
-
-
-def _clip_mono(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont, max_w: int) -> str:
-    if draw.textlength(text, font=font) <= max_w:
-        return text
-    s = text
-    while len(s) > 1 and draw.textlength(s + "…", font=font) > max_w:
-        s = s[:-1]
-    return s + "…"
 
 
 def _draw_reel_card(
@@ -1394,110 +1431,210 @@ def _draw_reel_card(
     card: ReelCard,
     cx: float,
     card_w: int,
+    card_top: int,
+    card_h: int,
+    scroll_speed: float,
     fonts: dict[str, ImageFont.FreeTypeFont],
     cursor_on: bool,
 ) -> None:
-    """Draw one minimal gallery specimen card centered at horizontal coordinate ``cx``."""
+    """Draw one minimal framed gallery card centered at ``cx`` with constant-rate typing."""
     x0 = round(cx - card_w / 2)
-    # Animation progress is a pure function of screen position cx -> seamless loop.
-    # Card enters from right (cx=1280) and scrolls left toward 0.
-    type_start_x = 1220.0
-    type_end_x = 690.0 if card.compare_base else 540.0
-    spill_end_x = 250.0
+    x1 = x0 + card_w
+    y0 = card_top
+    y1 = card_top + card_h
 
-    if cx >= type_start_x:
-        p_type = 0.0
-    elif cx <= type_end_x:
-        p_type = 1.0
+    draw.rounded_rectangle(
+        [x0, y0, x1, y1],
+        radius=10,
+        fill=HERO_CARD_BG,
+        outline=HERO_CARD_BORDER,
+        width=1,
+    )
+
+    pad_x = 18
+    code_x = x0 + pad_x
+    usable_w = card_w - pad_x * 2
+    char_w = draw.textlength("M", font=fonts["mono"])
+    max_chars = max(24, int(usable_w // char_w))
+    line_h = 22 if card.compare_base else 24
+
+    # Real-time typing pacing driven by horizontal travel (pure function of cx -> seamless loop):
+    # Enter right -> small 0.8s pause -> type at ~30 chars/sec -> finish before center (640) & hold.
+    enter_x = 1235.0
+    pause_s = 0.8
+    elapsed_since_enter = (enter_x - cx) / scroll_speed
+    t_type = max(0.0, elapsed_since_enter - pause_s)
+
+    base_cps = 32.0
+    adapter_cps = 30.0
+    gap_between_s = 0.4
+
+    if card.compare_base:
+        base_dur = len(card.base_text) / base_cps if card.base_text else 0.0
+        n_base_chars = min(len(card.base_text), math.floor(t_type * base_cps))
+        base_typed = card.base_text[:n_base_chars]
+        base_typing = 0 < n_base_chars < len(card.base_text)
+
+        t_ft = max(0.0, t_type - base_dur - gap_between_s)
+        n_ft_chars = min(len(card.adapter_text), math.floor(t_ft * adapter_cps))
+        ft_typed = card.adapter_text[:n_ft_chars]
+        ft_typing = 0 < n_ft_chars < len(card.adapter_text)
     else:
-        p_type = (type_start_x - cx) / (type_start_x - type_end_x)
+        base_typed = ""
+        base_typing = False
+        n_ft_chars = min(len(card.adapter_text), math.floor(t_type * adapter_cps))
+        ft_typed = card.adapter_text[:n_ft_chars]
+        ft_typing = 0 < n_ft_chars < len(card.adapter_text)
 
-    if not card.compare_base or cx >= type_end_x:
-        p_spill = 0.0
-    elif cx <= spill_end_x:
-        p_spill = 1.0
-    else:
-        p_spill = (type_end_x - cx) / (type_end_x - spill_end_x)
-
-    k_ft = min(len(card.adapter_tokens), math.floor(p_type * len(card.adapter_tokens)))
-    ft_typed = "".join(card.adapter_tokens[:k_ft])
-    k_ov = min(len(card.overflow_tokens), math.floor(p_spill * len(card.overflow_tokens)))
-    ov_typed = "".join(card.overflow_tokens[:k_ov])
-
-    line_h = 24
-    code_x = x0 + 18
-    max_code_w = card_w - 28
-    # Vertically anchor all cards along one calm horizontal gallery baseline.
-    y = 218
-
-    # Prefix (faded warm grey)
+    pre_wrapped: list[str] = []
     for ln in card.prefix_lines:
-        draw.text((code_x, y), _clip_mono(draw, ln, fonts["mono"], max_code_w), font=fonts["mono"], fill=HERO_FADED)
-        y += line_h
-
-    # Subtle gap before hole
-    y += 4
-    hole_top = y
-
-    # Adapter middle typing token-by-token in crisp black ink
-    ft_lines = ft_typed.split("\n") if ft_typed else [""]
-    for idx, ln in enumerate(ft_lines):
-        if idx == 0 and card.inline_prefix:
-            pre_s = _clip_mono(draw, card.inline_prefix, fonts["mono"], max_code_w // 2)
-            draw.text((code_x, y), pre_s, font=fonts["mono"], fill=HERO_FADED)
-            pre_w = draw.textlength(pre_s, font=fonts["mono"])
-            mid_s = _clip_mono(draw, ln, fonts["mono"], max(20, int(max_code_w - pre_w)))
-            draw.text((code_x + pre_w, y), mid_s, font=fonts["mono"], fill=HERO_INK)
-            end_x = code_x + pre_w + draw.textlength(mid_s, font=fonts["mono"])
-        else:
-            shown = _clip_mono(draw, ln, fonts["mono"], max_code_w)
-            draw.text((code_x, y), shown, font=fonts["mono"], fill=HERO_INK)
-            end_x = code_x + draw.textlength(shown, font=fonts["mono"])
-
-        if idx == len(ft_lines) - 1 and 0.0 < p_type < 1.0 and cursor_on:
-            draw.rectangle([end_x + 1, y + 3, end_x + 3, y + line_h - 5], fill=HERO_INK)
-        y += line_h
-
-    # Thin black/grey hairline along the adapter hole region
-    hole_bot = y - 2
-    draw.rectangle([x0 + 8, hole_top + 2, x0 + 10, max(hole_top + 16, hole_bot)], fill=HERO_INK if k_ft > 0 else HERO_SUBTLE)
-
-    # On "base vs adapter" cards, base keeps typing past the hole in muted faded red
-    if card.compare_base and ov_typed:
-        ov_top = y
-        ov_lines = ov_typed.lstrip("\n").split("\n")
-        for idx, ln in enumerate(ov_lines):
-            shown = _clip_mono(draw, ln, fonts["mono"], max_code_w)
-            draw.text((code_x, y), shown, font=fonts["mono"], fill=HERO_RED)
-            end_x = code_x + draw.textlength(shown, font=fonts["mono"])
-            if idx == len(ov_lines) - 1 and 0.0 < p_spill < 1.0 and cursor_on:
-                draw.rectangle([end_x + 1, y + 3, end_x + 3, y + line_h - 5], fill=HERO_RED)
-            y += line_h
-        draw.rectangle([x0 + 8, ov_top + 2, x0 + 10, y - 2], fill=HERO_RED_FAINT)
-
-    # Subtle gap then faded suffix
-    y += 4
+        pre_wrapped.extend(_wrap_line(ln, max_chars))
+    suf_wrapped: list[str] = []
     for ln in card.suffix_lines:
-        if y > 470:
-            break
-        draw.text((code_x, y), _clip_mono(draw, ln, fonts["mono"], max_code_w), font=fonts["mono"], fill=HERO_FADED)
+        suf_wrapped.extend(_wrap_line(ln, max_chars))
+
+    full_ft_lines = _wrap_block(
+        (card.inline_prefix + card.adapter_text) if card.inline_prefix else card.adapter_text,
+        max_chars,
+    )
+    full_base_lines = _wrap_block(card.base_text, max_chars) if card.compare_base else []
+
+    if card.compare_base:
+        total_h = (
+            len(pre_wrapped) * line_h
+            + 10
+            + 18
+            + len(full_base_lines) * line_h
+            + 12
+            + 18
+            + len(full_ft_lines) * line_h
+            + 10
+            + len(suf_wrapped) * line_h
+        )
+        if total_h > card_h - 24:
+            line_h = 20
+            total_h = (
+                len(pre_wrapped) * line_h
+                + 8
+                + 16
+                + len(full_base_lines) * line_h
+                + 10
+                + 16
+                + len(full_ft_lines) * line_h
+                + 8
+                + len(suf_wrapped) * line_h
+            )
+    else:
+        total_h = (
+            len(pre_wrapped) * line_h
+            + 12
+            + len(full_ft_lines) * line_h
+            + 12
+            + len(suf_wrapped) * line_h
+        )
+
+    y = y0 + max(14, (card_h - total_h) // 2)
+
+    for ln in pre_wrapped:
+        draw.text((code_x, y), ln, font=fonts["mono"], fill=HERO_FADED)
         y += line_h
 
-    # Centered serif caption + score under the card (fixed gallery baseline)
-    cap_y = 516
+    if card.compare_base:
+        gap_s = 8 if line_h == 20 else 10
+        lbl_h = 16 if line_h == 20 else 18
+        # Row 1: Base (muted red, spills past the hole)
+        y += gap_s
+        draw.text((code_x, y), "base", font=fonts["label"], fill=HERO_RED)
+        y += lbl_h
+        base_top = y
+        base_lines = _wrap_block(base_typed, max_chars) if base_typed else [""]
+        for idx, ln in enumerate(base_lines):
+            draw.text((code_x, y), ln, font=fonts["mono"], fill=HERO_RED)
+            if idx == len(base_lines) - 1 and base_typing and cursor_on:
+                end_x = code_x + draw.textlength(ln, font=fonts["mono"])
+                draw.rectangle([end_x + 1, y + 2, end_x + 3, y + line_h - 4], fill=HERO_RED)
+            y += line_h
+        y = base_top + len(full_base_lines) * line_h
+        draw.rectangle(
+            [x0 + 10, base_top + 1, x0 + 12, max(base_top + 14, y - 3)],
+            fill=HERO_RED_FAINT if base_typed else HERO_SUBTLE,
+        )
+
+        # Row 2: Fine-tuned (full black ink, stops cleanly at hole)
+        y += gap_s + 2
+        draw.text((code_x, y), "fine-tuned", font=fonts["label"], fill=HERO_LABEL_INK)
+        y += lbl_h
+        ft_top = y
+        ft_lines = _wrap_block(ft_typed, max_chars) if ft_typed else [""]
+        for idx, ln in enumerate(ft_lines):
+            draw.text((code_x, y), ln, font=fonts["mono"], fill=HERO_INK)
+            if idx == len(ft_lines) - 1 and ft_typing and cursor_on:
+                end_x = code_x + draw.textlength(ln, font=fonts["mono"])
+                draw.rectangle([end_x + 1, y + 2, end_x + 3, y + line_h - 4], fill=HERO_INK)
+            y += line_h
+        y = ft_top + len(full_ft_lines) * line_h
+        draw.rectangle(
+            [x0 + 10, ft_top + 1, x0 + 12, max(ft_top + 14, y - 3)],
+            fill=HERO_INK if ft_typed else HERO_SUBTLE,
+        )
+        y += gap_s
+    else:
+        y += 12
+        ft_top = y
+        if card.inline_prefix:
+            shown_full = card.inline_prefix + ft_typed
+            wrapped = _wrap_block(shown_full, max_chars)
+            remaining_pre = len(card.inline_prefix)
+            for idx, ln in enumerate(wrapped):
+                if remaining_pre > 0:
+                    pre_part = ln[:remaining_pre]
+                    mid_part = ln[remaining_pre:]
+                    remaining_pre -= len(pre_part)
+                    draw.text((code_x, y), pre_part, font=fonts["mono"], fill=HERO_FADED)
+                    pw = draw.textlength(pre_part, font=fonts["mono"])
+                    draw.text((code_x + pw, y), mid_part, font=fonts["mono"], fill=HERO_INK)
+                    end_x = code_x + pw + draw.textlength(mid_part, font=fonts["mono"])
+                else:
+                    draw.text((code_x, y), ln, font=fonts["mono"], fill=HERO_INK)
+                    end_x = code_x + draw.textlength(ln, font=fonts["mono"])
+                if idx == len(wrapped) - 1 and ft_typing and cursor_on:
+                    draw.rectangle([end_x + 1, y + 2, end_x + 3, y + line_h - 4], fill=HERO_INK)
+                y += line_h
+        else:
+            ft_lines = _wrap_block(ft_typed, max_chars) if ft_typed else [""]
+            for idx, ln in enumerate(ft_lines):
+                draw.text((code_x, y), ln, font=fonts["mono"], fill=HERO_INK)
+                if idx == len(ft_lines) - 1 and ft_typing and cursor_on:
+                    end_x = code_x + draw.textlength(ln, font=fonts["mono"])
+                    draw.rectangle([end_x + 1, y + 2, end_x + 3, y + line_h - 4], fill=HERO_INK)
+                y += line_h
+        y = ft_top + len(full_ft_lines) * line_h
+        draw.rectangle(
+            [x0 + 10, ft_top + 1, x0 + 12, max(ft_top + 14, y - 3)],
+            fill=HERO_INK if ft_typed else HERO_SUBTLE,
+        )
+        y += 12
+
+    for ln in suf_wrapped:
+        if y + line_h > y1 - 8:
+            break
+        draw.text((code_x, y), ln, font=fonts["mono"], fill=HERO_FADED)
+        y += line_h
+
+    cap_y = y1 + 18
     cap_w = draw.textlength(card.caption, font=fonts["serif"])
-    draw.text((cx - cap_w / 2, cap_y), card.caption, font=fonts["serif"], fill="#2a2926")
+    draw.text((cx - cap_w / 2, cap_y), card.caption, font=fonts["serif"], fill="#23221f")
 
     sc_w = draw.textlength(card.score_text, font=fonts["serif_sm"])
-    draw.text((cx - sc_w / 2, cap_y + 24), card.score_text, font=fonts["serif_sm"], fill="#7d7a72")
+    draw.text((cx - sc_w / 2, cap_y + 24), card.score_text, font=fonts["serif_sm"], fill="#7a776f")
 
 
-def _make_edge_fade_mask(width: int, height: int, fade_px: int = 84) -> Image.Image:
+def _make_edge_fade_mask(width: int, height: int, fade_px: int = 64) -> Image.Image:
     """Alpha mask that softly fades the left and right margins into the off-white canvas."""
     mask = Image.new("L", (width, height), 0)
     mdraw = ImageDraw.Draw(mask)
     for dx in range(fade_px):
-        alpha = round(255 * (1.0 - dx / fade_px) ** 1.6)
+        alpha = round(255 * (1.0 - dx / fade_px) ** 1.7)
         mdraw.line([(dx, 0), (dx, height)], fill=alpha)
         mdraw.line([(width - 1 - dx, 0), (width - 1 - dx, height)], fill=alpha)
     return mask
@@ -1509,27 +1646,32 @@ def generate_hero_video(
     out_dir: Path,
     *,
     fps: int = 30,
-    duration_s: float = 36.0,
+    duration_s: float = 45.0,
     size: tuple[int, int] = (1280, 720),
 ) -> tuple[Path, Path]:
-    """Render minimal off-white continuous-scroll reel as MP4 and WebM (seamless loop)."""
+    """Render minimal off-white continuous-scroll reel as MP4 and WebM (seamless 45s loop)."""
     w, h = size
     fonts = {
-        "mono": load_font(_MONO_CANDIDATES, 14),
-        "serif": load_font(_SERIF_CANDIDATES, 16),
+        "mono": load_font(_MONO_CANDIDATES, 15),
+        "label": load_font(_SANS_BOLD_CANDIDATES, 11),
+        "serif": load_font(_SERIF_CANDIDATES, 17),
         "serif_sm": load_font(_SERIF_CANDIDATES, 13),
     }
 
     cards = [
         _build_reel_card(samples[idx], idx, compare_base) for idx, compare_base in reel_selection
     ]
-    stride = 480
-    card_w = 408
+    # 3 cards visible simultaneously on 1280px; card fills ~57% of 720px height (414px), centered.
+    stride = 432
+    card_w = 404
+    card_h = 414
+    card_top = 122
     strip_w = len(cards) * stride
+    scroll_speed = strip_w / duration_s
     n_frames = round(fps * duration_s)
 
     bg_overlay = Image.new("RGB", (w, h), HERO_BG)
-    fade_mask = _make_edge_fade_mask(w, h, fade_px=88)
+    fade_mask = _make_edge_fade_mask(w, h, fade_px=64)
 
     ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     mp4_path = out_dir / "hero.mp4"
@@ -1571,7 +1713,6 @@ def generate_hero_video(
     assert proc.stdin is not None
     try:
         for f_idx in range(n_frames):
-            # Seamless modular wrap: f_idx=0 and f_idx=n_frames produce identical positions.
             scroll_x = (f_idx / n_frames) * strip_w
             cursor_on = (f_idx // max(1, fps // 3)) % 2 == 0
             frame = Image.new("RGB", (w, h), HERO_BG)
@@ -1579,10 +1720,19 @@ def generate_hero_video(
 
             for c_idx, card in enumerate(cards):
                 raw_x = c_idx * stride - scroll_x
-                # Wrap into [-stride, strip_w - stride) so cards enter smoothly from right.
                 cx = ((raw_x + stride) % strip_w) - stride + stride / 2
                 if -card_w <= cx <= w + card_w:
-                    _draw_reel_card(draw, card, cx, card_w, fonts, cursor_on)
+                    _draw_reel_card(
+                        draw,
+                        card,
+                        cx,
+                        card_w,
+                        card_top,
+                        card_h,
+                        scroll_speed,
+                        fonts,
+                        cursor_on,
+                    )
 
             frame.paste(bg_overlay, (0, 0), fade_mask)
             proc.stdin.write(frame.tobytes())
@@ -1592,7 +1742,6 @@ def generate_hero_video(
     if proc.wait() != 0:
         raise RuntimeError(f"ffmpeg MP4 encode failed: {stderr}")
 
-    # Lighter VP9 WebM version from the high-quality MP4.
     subprocess.run(
         [
             ffmpeg,
