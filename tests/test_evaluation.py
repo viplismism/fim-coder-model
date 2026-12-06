@@ -23,6 +23,8 @@ from fim_coder.evaluation.metrics import (
     exact_match,
     exact_match_stripped,
     levenshtein,
+    paired_bootstrap_ci,
+    wilson_interval,
 )
 
 DEEPSEEK = FIMTokensConfig(begin="<｜fim▁begin｜>", hole="<｜fim▁hole｜>", end="<｜fim▁end｜>")
@@ -124,10 +126,60 @@ def test_aggregate_scores_base_only_and_empty_group():
     assert agg["models"] == ["base"]
     assert "finetuned" not in agg["overall"] and "delta" not in agg["overall"]
     assert agg["overall"]["base"]["exact_match"] == 0.5
-    assert agg["by_group"]["random"] == {
-        "count": 0,
-        "base": dict.fromkeys(["exact_match", "exact_match_stripped", "edit_similarity"]),
+    empty = dict.fromkeys(["exact_match", "exact_match_stripped", "edit_similarity"])
+    assert agg["by_group"]["random"] == {"count": 0, "base": empty, "ci95": {"base": empty}}
+    assert "delta" not in agg["overall"]["ci95"]
+    assert aggregate_scores(rows, ci=False)["by_group"]["random"] == {"count": 0, "base": empty}
+
+
+def test_wilson_interval():
+    assert wilson_interval(0, 0) is None
+    assert wilson_interval(50, 100) == pytest.approx([0.4038, 0.5962], abs=1e-4)
+    assert wilson_interval(0, 20) == pytest.approx([0.0, 0.1611], abs=1e-4)
+    assert wilson_interval(20, 20) == pytest.approx([0.8389, 1.0], abs=1e-4)
+    lo, hi = wilson_interval(650, 1033)
+    assert lo < 650 / 1033 < hi
+
+
+def test_paired_bootstrap_ci():
+    base = [0.0] * 60 + [1.0] * 40
+    ft = [1.0] * 70 + [0.0] * 30
+    diff = [b - a for a, b in zip(base, ft)]
+    ci = paired_bootstrap_ci({"base": base, "ft": ft, "diff": diff})
+    assert ci == paired_bootstrap_ci({"base": base, "ft": ft, "diff": diff})  # deterministic
+    assert ci["base"][0] < 0.4 < ci["base"][1]
+    assert ci["ft"][0] < 0.7 < ci["ft"][1]
+    assert ci["diff"][0] < 0.3 < ci["diff"][1]
+    assert paired_bootstrap_ci({"x": [1.0]}) == {"x": None}
+    with pytest.raises(ValueError):
+        paired_bootstrap_ci({"a": [1.0, 2.0], "b": [1.0]})
+
+
+def test_aggregate_scores_cis_cover_means_and_deltas():
+    rows = []
+    for i in range(200):
+        base_em = i % 4 == 0
+        ft_em = i % 4 != 3
+        rows.append(
+            _row(
+                "ast:function" if i % 2 else "random:single_line",
+                (base_em, base_em, 0.5 + 0.5 * base_em),
+                (ft_em, ft_em, 0.5 + 0.5 * ft_em),
+            )
+        )
+    agg = aggregate_scores(rows)
+    assert agg["ci"] == {
+        "level": 0.95,
+        "method": "paired percentile bootstrap over held-out samples",
+        "n_boot": 2000,
+        "seed": 0,
     }
+    for bucket in [agg["overall"], *agg["by_group"].values(), *agg["by_span_type"].values()]:
+        for key in ("base", "finetuned", "delta"):
+            for name, (lo, hi) in bucket["ci95"][key].items():
+                assert lo <= bucket[key][name] <= hi, (key, name)
+    lo, hi = agg["overall"]["ci95"]["delta"]["exact_match"]
+    assert lo > 0  # a clear improvement excludes zero
 
 
 # --- prompting / cleaning --------------------------------------------------------------
@@ -433,6 +485,17 @@ def test_run_full_held_out_base_and_finetuned(tmp_path, fake_stack, monkeypatch)
     assert he["base"]["pass_at_1"] == 0.5  # only the first task gets a real solution
     assert he["finetuned"]["pass_at_1"] == 1.0
     assert he["delta_pass_at_1"] == 0.5
+    assert he["base"]["ci95"] == pytest.approx([0.0945, 0.9055], abs=1e-4)  # Wilson, 1/2
+    assert he["finetuned"]["ci95"][1] == 1.0
+    assert he["paired_outcomes"] == {
+        "both_pass": 1,
+        "base_only": 0,
+        "finetuned_only": 1,
+        "neither": 0,
+    }
+    assert len(he["delta_ci95"]) == 2 and he["delta_ci95"][0] <= 0.5 <= he["delta_ci95"][1]
+    assert "Wilson" in he["ci_method"]
+    assert m["overall"]["ci95"]["delta"]["exact_match"][0] <= 0.8
     assert "results" not in he["base"]
     assert "pass" not in json.dumps(m)  # string metrics never claim pass@k
 
