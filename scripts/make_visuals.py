@@ -1335,7 +1335,7 @@ def _build_reel_card(sample: dict, sample_id: int, compare_base: bool) -> ReelCa
     else:
         prior = prefix.splitlines()
 
-    pre_lines = [ln for ln in prior[-3:] if ln.strip()][-2:]
+    pre_lines = [ln for ln in prior[-4:] if ln.strip()][-3:]
     if not pre_lines and prior:
         pre_lines = prior[-2:]
 
@@ -1358,13 +1358,13 @@ def _build_reel_card(sample: dict, sample_id: int, compare_base: bool) -> ReelCa
     overflow_tokens: list[str] = []
     if compare_base:
         tail = base.removeprefix(gt) if base.startswith(gt) else base
-        tail_lines = [ln for ln in tail.splitlines() if ln.strip()][:4]
+        tail_lines = [ln for ln in tail.splitlines() if ln.strip()][:3]
         if tail_lines:
             overflow_text = "\n" + "\n".join(_dedent_lines(tail_lines))
             overflow_tokens = _tokenize_for_typing(overflow_text)
 
     span_label = _SPAN_PLAIN_WORDS.get(sample["span_type"], sample["span_type"])
-    caption = f"{span_label} · base vs adapter" if compare_base else span_label
+    caption = f"{span_label} · base vs fine-tuned" if compare_base else span_label
     score_text = f"sim={sample['finetuned_edit_sim']:.2f}"
 
     return ReelCard(
@@ -1389,6 +1389,46 @@ def _clip_mono(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFon
     return s + "…"
 
 
+HERO_GAP_FILL = "#f1eee5"
+HERO_GAP_EDGE = "#c9c5b9"
+HERO_OK = "#3f6b4a"
+
+# Reel timing is a pure function of a card's screen position, so the loop stays seamless.
+# A card starts typing as it enters on the right and is finished before it reaches the left third.
+_REEL_START_X = 1150.0
+_REEL_END_X = 470.0
+
+
+def _mix(c1: str, c2: str, t: float) -> tuple[int, int, int]:
+    """Blend hex colour c1 toward c2 by t in [0, 1]."""
+    a = tuple(int(c1[i : i + 2], 16) for i in (1, 3, 5))
+    b = tuple(int(c2[i : i + 2], 16) for i in (1, 3, 5))
+    t = min(1.0, max(0.0, t))
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))  # type: ignore[return-value]
+
+
+def _phase(s: float, a: float, b: float) -> float:
+    if s <= a:
+        return 0.0
+    if s >= b:
+        return 1.0
+    return (s - a) / (b - a)
+
+
+def _dashed_rect(draw: ImageDraw.ImageDraw, box: tuple[float, float, float, float], color, dash: int = 6) -> None:
+    x0, y0, x1, y1 = box
+    x = x0
+    while x < x1:
+        draw.line([(x, y0), (min(x + dash, x1), y0)], fill=color, width=1)
+        draw.line([(x, y1), (min(x + dash, x1), y1)], fill=color, width=1)
+        x += dash * 2
+    y = y0
+    while y < y1:
+        draw.line([(x0, y), (x0, min(y + dash, y1))], fill=color, width=1)
+        draw.line([(x1, y), (x1, min(y + dash, y1))], fill=color, width=1)
+        y += dash * 2
+
+
 def _draw_reel_card(
     draw: ImageDraw.ImageDraw,
     card: ReelCard,
@@ -1397,99 +1437,136 @@ def _draw_reel_card(
     fonts: dict[str, ImageFont.FreeTypeFont],
     cursor_on: bool,
 ) -> None:
-    """Draw one minimal gallery specimen card centered at horizontal coordinate ``cx``."""
+    """Draw one fill-in-the-middle specimen centred at horizontal coordinate ``cx``.
+
+    Grey code above and below is what the model is given; the dashed box is the gap it must fill.
+    Plain cards: the fine-tuned model types into the gap and stops.
+    Base-vs-adapter cards: the base model types in red and keeps going past the gap,
+    that attempt fades, then the fine-tuned model fills the same gap and stops.
+    """
     x0 = round(cx - card_w / 2)
-    # Animation progress is a pure function of screen position cx -> seamless loop.
-    # Card enters from right (cx=1280) and scrolls left toward 0.
-    type_start_x = 1220.0
-    type_end_x = 690.0 if card.compare_base else 540.0
-    spill_end_x = 250.0
+    s = (_REEL_START_X - cx) / (_REEL_START_X - _REEL_END_X)
+    mono = fonts["mono"]
+    line_h = 27
+    code_x = x0 + 22
+    max_code_w = card_w - 40
 
-    if cx >= type_start_x:
-        p_type = 0.0
-    elif cx <= type_end_x:
-        p_type = 1.0
+    if card.compare_base:
+        p_base = _phase(s, 0.04, 0.40)
+        p_fade = _phase(s, 0.52, 0.62)
+        p_ft = _phase(s, 0.64, 0.97)
     else:
-        p_type = (type_start_x - cx) / (type_start_x - type_end_x)
+        p_base = 0.0
+        p_fade = 1.0
+        p_ft = _phase(s, 0.06, 0.80)
 
-    if not card.compare_base or cx >= type_end_x:
-        p_spill = 0.0
-    elif cx <= spill_end_x:
-        p_spill = 1.0
+    n_ft = len(card.adapter_tokens)
+    n_ov = len(card.overflow_tokens)
+    # The base model first writes roughly what belongs in the gap, then runs past it.
+    base_tokens = card.adapter_tokens + card.overflow_tokens
+    k_base = min(len(base_tokens), math.floor(p_base * len(base_tokens)))
+    k_ft = min(n_ft, math.floor(p_ft * n_ft))
+
+    showing_base = card.compare_base and p_fade < 1.0 and k_base > 0
+    if showing_base:
+        typed_in_gap = "".join(base_tokens[: min(k_base, n_ft)])
+        typed_over = "".join(base_tokens[n_ft:k_base]) if k_base > n_ft else ""
+        ink = _mix(HERO_RED, HERO_BG, p_fade)
+        typing_now = 0.0 < p_base < 1.0
     else:
-        p_spill = (type_end_x - cx) / (type_end_x - spill_end_x)
+        typed_in_gap = "".join(card.adapter_tokens[:k_ft])
+        typed_over = ""
+        ink = _mix(HERO_INK, HERO_INK, 0)
+        typing_now = 0.0 < p_ft < 1.0
 
-    k_ft = min(len(card.adapter_tokens), math.floor(p_type * len(card.adapter_tokens)))
-    ft_typed = "".join(card.adapter_tokens[:k_ft])
-    k_ov = min(len(card.overflow_tokens), math.floor(p_spill * len(card.overflow_tokens)))
-    ov_typed = "".join(card.overflow_tokens[:k_ov])
+    gap_lines_full = max(1, "".join(card.adapter_tokens).count("\n") + 1)
+    y = 176
 
-    line_h = 24
-    code_x = x0 + 18
-    max_code_w = card_w - 28
-    # Vertically anchor all cards along one calm horizontal gallery baseline.
-    y = 218
-
-    # Prefix (faded warm grey)
     for ln in card.prefix_lines:
-        draw.text((code_x, y), _clip_mono(draw, ln, fonts["mono"], max_code_w), font=fonts["mono"], fill=HERO_FADED)
+        draw.text((code_x, y), _clip_mono(draw, ln, mono, max_code_w), font=mono, fill=HERO_FADED)
         y += line_h
 
-    # Subtle gap before hole
-    y += 4
-    hole_top = y
+    # The gap: a dashed box sized to the true answer, visible before anything is typed.
+    y += 6
+    gap_top = y
+    gap_bot = gap_top + gap_lines_full * line_h
+    box = (x0 + 10, gap_top - 4, x0 + card_w - 10, gap_bot + 2)
+    draw.rectangle(box, fill=HERO_GAP_FILL)
+    _dashed_rect(draw, box, HERO_GAP_EDGE)
 
-    # Adapter middle typing token-by-token in crisp black ink
-    ft_lines = ft_typed.split("\n") if ft_typed else [""]
-    for idx, ln in enumerate(ft_lines):
+    gap_text_lines = typed_in_gap.split("\n") if typed_in_gap else [""]
+    end_x, end_y = code_x, gap_top
+    for idx, ln in enumerate(gap_text_lines):
+        ly = gap_top + idx * line_h
+        lx = code_x
         if idx == 0 and card.inline_prefix:
-            pre_s = _clip_mono(draw, card.inline_prefix, fonts["mono"], max_code_w // 2)
-            draw.text((code_x, y), pre_s, font=fonts["mono"], fill=HERO_FADED)
-            pre_w = draw.textlength(pre_s, font=fonts["mono"])
-            mid_s = _clip_mono(draw, ln, fonts["mono"], max(20, int(max_code_w - pre_w)))
-            draw.text((code_x + pre_w, y), mid_s, font=fonts["mono"], fill=HERO_INK)
-            end_x = code_x + pre_w + draw.textlength(mid_s, font=fonts["mono"])
-        else:
-            shown = _clip_mono(draw, ln, fonts["mono"], max_code_w)
-            draw.text((code_x, y), shown, font=fonts["mono"], fill=HERO_INK)
-            end_x = code_x + draw.textlength(shown, font=fonts["mono"])
+            pre_s = _clip_mono(draw, card.inline_prefix, mono, max_code_w // 2)
+            draw.text((lx, ly), pre_s, font=mono, fill=HERO_FADED)
+            lx += draw.textlength(pre_s, font=mono)
+        shown = _clip_mono(draw, ln, mono, max(24, int(code_x + max_code_w - lx)))
+        draw.text((lx, ly), shown, font=mono, fill=ink)
+        end_x, end_y = lx + draw.textlength(shown, font=mono), ly
+    y = gap_bot + 8
 
-        if idx == len(ft_lines) - 1 and 0.0 < p_type < 1.0 and cursor_on:
-            draw.rectangle([end_x + 1, y + 3, end_x + 3, y + line_h - 5], fill=HERO_INK)
-        y += line_h
-
-    # Thin black/grey hairline along the adapter hole region
-    hole_bot = y - 2
-    draw.rectangle([x0 + 8, hole_top + 2, x0 + 10, max(hole_top + 16, hole_bot)], fill=HERO_INK if k_ft > 0 else HERO_SUBTLE)
-
-    # On "base vs adapter" cards, base keeps typing past the hole in muted faded red
-    if card.compare_base and ov_typed:
+    # Base overrun: red code spilling out below the gap, pushing the real code down.
+    if typed_over:
+        ov_lines = typed_over.lstrip("\n").split("\n")
         ov_top = y
-        ov_lines = ov_typed.lstrip("\n").split("\n")
-        for idx, ln in enumerate(ov_lines):
-            shown = _clip_mono(draw, ln, fonts["mono"], max_code_w)
-            draw.text((code_x, y), shown, font=fonts["mono"], fill=HERO_RED)
-            end_x = code_x + draw.textlength(shown, font=fonts["mono"])
-            if idx == len(ov_lines) - 1 and 0.0 < p_spill < 1.0 and cursor_on:
-                draw.rectangle([end_x + 1, y + 3, end_x + 3, y + line_h - 5], fill=HERO_RED)
+        for ln in ov_lines:
+            shown = _clip_mono(draw, ln, mono, max_code_w)
+            draw.text((code_x, y), shown, font=mono, fill=ink)
+            end_x, end_y = code_x + draw.textlength(shown, font=mono), y
             y += line_h
-        draw.rectangle([x0 + 8, ov_top + 2, x0 + 10, y - 2], fill=HERO_RED_FAINT)
+        draw.rectangle([x0 + 10, ov_top, x0 + 12, y - 4], fill=_mix(HERO_RED_FAINT, HERO_BG, p_fade))
+        y += 4
 
-    # Subtle gap then faded suffix
-    y += 4
+    blink = cursor_on and (typing_now or (s > 0 and k_ft == 0 and k_base == 0))
+    if blink:
+        draw.rectangle([end_x + 2, end_y + 4, end_x + 4, end_y + line_h - 6], fill=ink)
+
     for ln in card.suffix_lines:
-        if y > 470:
-            break
-        draw.text((code_x, y), _clip_mono(draw, ln, fonts["mono"], max_code_w), font=fonts["mono"], fill=HERO_FADED)
+        draw.text((code_x, y), _clip_mono(draw, ln, mono, max_code_w), font=mono, fill=HERO_FADED)
         y += line_h
 
-    # Centered serif caption + score under the card (fixed gallery baseline)
-    cap_y = 516
+    # Status line under the code: what just happened, in words.
+    status, colour = "", HERO_FADED
+    if showing_base and p_base >= 1.0:
+        status, colour = "base model: doesn't stop, writes past the gap", _mix(HERO_RED, HERO_BG, p_fade)
+    elif showing_base:
+        status, colour = "base model filling the gap…", _mix(HERO_RED, HERO_BG, p_fade)
+    elif p_ft >= 1.0:
+        status, colour = (
+            "fine-tuned: fills the gap and stops" if card.compare_base else "fills the gap and stops"
+        ), HERO_OK
+    elif k_ft > 0 or (card.compare_base and p_fade >= 1.0 and s < 1.0):
+        status = "fine-tuned model, same gap…" if card.compare_base else "filling the gap…"
+    if status:
+        sw = draw.textlength(status, font=fonts["sans"])
+        draw.text((cx - sw / 2, 512), status, font=fonts["sans"], fill=colour)
+
+    cap_y = 556
     cap_w = draw.textlength(card.caption, font=fonts["serif"])
     draw.text((cx - cap_w / 2, cap_y), card.caption, font=fonts["serif"], fill="#2a2926")
+    sc = card.score_text.replace("sim=", "match with the real code: ")
+    sc_w = draw.textlength(sc, font=fonts["serif_sm"])
+    draw.text((cx - sc_w / 2, cap_y + 30), sc, font=fonts["serif_sm"], fill="#7d7a72")
 
-    sc_w = draw.textlength(card.score_text, font=fonts["serif_sm"])
-    draw.text((cx - sc_w / 2, cap_y + 24), card.score_text, font=fonts["serif_sm"], fill="#7d7a72")
+
+def _draw_reel_legend(draw: ImageDraw.ImageDraw, w: int, font: ImageFont.FreeTypeFont) -> None:
+    items = [
+        (HERO_FADED, "code the model is given"),
+        (HERO_GAP_EDGE, "the gap to fill"),
+        (HERO_INK, "what the model writes"),
+        (HERO_RED, "base model running past the gap"),
+    ]
+    gap = 34
+    widths = [18 + draw.textlength(t, font=font) for _, t in items]
+    x = (w - (sum(widths) + gap * (len(items) - 1))) / 2
+    y = 668
+    for (col, text), wd in zip(items, widths):
+        draw.rectangle([x, y + 4, x + 10, y + 14], fill=col)
+        draw.text((x + 18, y), text, font=font, fill="#7d7a72")
+        x += wd + gap
 
 
 def _make_edge_fade_mask(width: int, height: int, fade_px: int = 84) -> Image.Image:
@@ -1509,23 +1586,31 @@ def generate_hero_video(
     out_dir: Path,
     *,
     fps: int = 30,
-    duration_s: float = 36.0,
+    duration_s: float | None = None,
     size: tuple[int, int] = (1280, 720),
+    scroll_px_per_s: float = 78.0,
 ) -> tuple[Path, Path]:
-    """Render minimal off-white continuous-scroll reel as MP4 and WebM (seamless loop)."""
+    """Render the off-white fill-in-the-middle reel as MP4 and WebM (seamless loop).
+
+    Duration defaults to one full pass of the strip at ``scroll_px_per_s``.
+    """
     w, h = size
     fonts = {
-        "mono": load_font(_MONO_CANDIDATES, 14),
-        "serif": load_font(_SERIF_CANDIDATES, 16),
-        "serif_sm": load_font(_SERIF_CANDIDATES, 13),
+        "mono": load_font(_MONO_CANDIDATES, 17),
+        "serif": load_font(_SERIF_CANDIDATES, 21),
+        "serif_sm": load_font(_SERIF_CANDIDATES, 15),
+        "sans": load_font(_SANS_CANDIDATES, 16),
+        "legend": load_font(_SANS_CANDIDATES, 14),
     }
 
     cards = [
         _build_reel_card(samples[idx], idx, compare_base) for idx, compare_base in reel_selection
     ]
-    stride = 480
-    card_w = 408
+    stride = 660
+    card_w = 560
     strip_w = len(cards) * stride
+    if duration_s is None:
+        duration_s = strip_w / scroll_px_per_s
     n_frames = round(fps * duration_s)
 
     bg_overlay = Image.new("RGB", (w, h), HERO_BG)
@@ -1585,6 +1670,7 @@ def generate_hero_video(
                     _draw_reel_card(draw, card, cx, card_w, fonts, cursor_on)
 
             frame.paste(bg_overlay, (0, 0), fade_mask)
+            _draw_reel_legend(ImageDraw.Draw(frame), w, fonts["legend"])
             proc.stdin.write(frame.tobytes())
     finally:
         proc.stdin.close()
