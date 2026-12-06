@@ -49,6 +49,12 @@ curl -s localhost:8000/v1/completions -H 'content-type: application/json' \
 - **HumanEval-Infilling `pass@1`**: completions are spliced into each function and the unit
   tests are executed. It's skipped with a recorded reason if the tasks can't be downloaded
   (set `evaluation.humaneval_infilling_path` to a local JSONL to run offline).
+- **Confidence intervals**: 95% paired bootstrap over held-out samples for exact match and edit
+  similarity (base, fine-tuned and Δ share resamples), Wilson intervals for `pass@1`.
+- **Resuming**: `eval` appends predictions to `results/<repo>/cache/` after every batch, so
+  rerunning a stopped eval only generates what's missing. Changing the model, adapter weights,
+  quantization or generation limits invalidates the affected phases automatically; delete the
+  cache directory (or set `evaluation.cache_predictions: false`) to force a fresh run.
 
 ## Whitespace
 
