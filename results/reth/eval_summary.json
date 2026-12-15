@@ -801,5 +801,98 @@
       "finetuned_only": 31,
       "neither": 85
     }
+  },
+  "file_level_ci95": {
+    "method": "cluster (file-level) percentile bootstrap: resample held-out files with replacement, delta = pooled mean of per-sample (finetuned - base) over all samples in the resampled files",
+    "unit": "file",
+    "n_files": 26,
+    "n_resamples": 10000,
+    "seed": 0,
+    "level": 0.95,
+    "overall": {
+      "samples": 888,
+      "files": 26,
+      "resamples_used": 10000,
+      "exact_match": {
+        "delta": 0.1622,
+        "ci95": [
+          0.1247,
+          0.1885
+        ]
+      },
+      "edit_similarity": {
+        "delta": 0.2755,
+        "ci95": [
+          0.2164,
+          0.3093
+        ]
+      }
+    },
+    "by_group": {
+      "ast": {
+        "samples": 444,
+        "files": 26,
+        "resamples_used": 10000,
+        "exact_match": {
+          "delta": 0.1059,
+          "ci95": [
+            0.0716,
+            0.1541
+          ]
+        },
+        "edit_similarity": {
+          "delta": 0.2255,
+          "ci95": [
+            0.1884,
+            0.2633
+          ]
+        }
+      },
+      "random": {
+        "samples": 444,
+        "files": 23,
+        "resamples_used": 10000,
+        "exact_match": {
+          "delta": 0.2185,
+          "ci95": [
+            0.1502,
+            0.2593
+          ]
+        },
+        "edit_similarity": {
+          "delta": 0.3255,
+          "ci95": [
+            0.2228,
+            0.3797
+          ]
+        }
+      }
+    }
+  },
+  "exact_match_transitions": {
+    "metric": "exact_match",
+    "overall": {
+      "miss_to_hit": 146,
+      "hit_to_miss": 2,
+      "both_hit": 85,
+      "both_miss": 655,
+      "net": 144
+    },
+    "by_group": {
+      "ast": {
+        "miss_to_hit": 48,
+        "hit_to_miss": 1,
+        "both_hit": 24,
+        "both_miss": 371,
+        "net": 47
+      },
+      "random": {
+        "miss_to_hit": 98,
+        "hit_to_miss": 1,
+        "both_hit": 61,
+        "both_miss": 284,
+        "net": 97
+      }
+    }
   }
 }
