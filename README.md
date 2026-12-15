@@ -28,14 +28,16 @@ fim-coder datagen  --config configs/reth.yaml   # clone/read repo -> data/<repo>
 fim-coder train    --config configs/reth.yaml   # QLoRA -> runs/<repo>/<timestamp>/adapter/
 fim-coder eval     --config configs/reth.yaml   # base vs fine-tuned -> results/<repo>/eval_summary.json
 fim-coder report   --config configs/reth.yaml   # -> results/report.html (offline, single file)
-fim-coder export   --config configs/reth.yaml   # merge + GGUF + Modelfile -> exports/<repo>/
+fim-coder export   --config configs/reth.yaml   # merge + GGUFs + Modelfiles -> exports/<repo>/
 fim-coder serve    --config configs/reth.yaml   # POST /v1/completions on 127.0.0.1:8000
 ```
 
 To target another repo, copy `configs/reth.yaml` and change `repo` (`url` or `local_path`,
 `language: rust|python`, `exclude_globs`) and `model` (name, `fim_style`, `fim_tokens`).
 Nothing is pushed to the Hugging Face Hub or Ollama; `export` only prints the
-`ollama create` command.
+`ollama create` commands. `export.quantization` takes one type or a list
+(`[q4_k_m, q8_0]`): the merged model is converted to f16 GGUF once and quantized to each,
+with a `Modelfile.<quant>` per file (`Modelfile` points at the first).
 
 ```bash
 curl -s localhost:8000/v1/completions -H 'content-type: application/json' \
@@ -55,6 +57,10 @@ curl -s localhost:8000/v1/completions -H 'content-type: application/json' \
   rerunning a stopped eval only generates what's missing. Changing the model, adapter weights,
   quantization or generation limits invalidates the affected phases automatically; delete the
   cache directory (or set `evaluation.cache_predictions: false`) to force a fresh run.
+- **GGUF sanity eval**: `python -m fim_coder.evaluation.gguf_eval` scores exported GGUFs (served
+  by `llama-server`) and the merged model on the same held-out prompts, checks that llama.cpp
+  tokenizes every prompt exactly like the HF tokenizer, and writes `gguf_eval_summary.json`.
+  The module docstring has the exact commands behind `results/reth/gguf_eval_summary.json`.
 
 ## Whitespace
 
