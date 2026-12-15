@@ -1,0 +1,1047 @@
+{
+  "repo": "reth",
+  "base_model": "deepseek-ai/deepseek-coder-6.7b-base",
+  "adapter": {
+    "path": "runs/reth/20261202-212204/adapter",
+    "step": 4500,
+    "hf_repo": "jyosalabs/Reth-FIM-6.7B",
+    "adapter_model_sha256": "cf5d632b4615479b13a21f3fc773aedb0ac042c5026d4124bdf8b98495fe86b6"
+  },
+  "merge": "fim-coder export: unquantized base in bfloat16 + PeftModel.merge_and_unload(), saved as safetensors (not uploaded)",
+  "llama_cpp": {
+    "commit": "603610e1d67bc39b25e6797034e416ff105cf80e",
+    "build": "CUDA 13.0, sm_121a (NVIDIA GB10)",
+    "conversion": "convert_hf_to_gguf.py --outtype f16 -> llama-quantize"
+  },
+  "hf_repo": "jyosalabs/Reth-FIM-6.7B-GGUF",
+  "eval": {
+    "dataset": "data/reth/test.jsonl (full held-out set)",
+    "num_samples": 888,
+    "full_held_out": true,
+    "prompting": "fim_coder eval prompt formatting, prompts budgeted to max_length - max_new_tokens = 3840 tokens",
+    "decoding": "greedy, max_new_tokens 256, stop at EOS; completions cleaned at FIM sentinels/EOS (fim_coder.evaluation.inference.clean_completion)",
+    "engines": {
+      "merged-bf16": "HF transformers 4.49.0 (fim-coder eval, batch 8, no adapter attached)",
+      "gguf": "llama-server (16 parallel slots, 4608 ctx/slot), prompts sent as text and tokenized by the GGUF tokenizer"
+    },
+    "ci": "95% paired percentile bootstrap over samples (2000 resamples, seed 0)",
+    "note": "GGUF rows differ from bf16 by both engine and quantization; parallel-slot batching in llama-server is not bit-reproducible run to run"
+  },
+  "tokenizer_checks": {
+    "fim_tokens": {
+      "<｜fim▁begin｜>": 32016,
+      "<｜fim▁hole｜>": 32015,
+      "<｜fim▁end｜>": 32017
+    },
+    "fim_tokens_present_as_control_tokens_with_hf_ids": true,
+    "add_bos_token": true,
+    "bos_token_id": 32013,
+    "eos_token_id": 32014,
+    "pre_tokenizer": "deepseek-coder",
+    "llama_cpp_tokenization_identical_to_hf": {
+      "q8_0": "888/888",
+      "q4_k_m": "888/888"
+    }
+  },
+  "reference_adapter_eval": {
+    "source": "results/reth/eval_summary.json (adapter on 4-bit base)",
+    "exact_match": 0.2601,
+    "edit_similarity": 0.6222
+  },
+  "formats": {
+    "merged-bf16": {
+      "file": null,
+      "uploaded": false,
+      "num_samples": 888,
+      "metrics": {
+        "overall": {
+          "count": 888,
+          "base": {
+            "exact_match": 0.2568,
+            "exact_match_stripped": 0.2568,
+            "edit_similarity": 0.6211
+          },
+          "ci95": {
+            "base": {
+              "exact_match": [
+                0.2286,
+                0.2838
+              ],
+              "exact_match_stripped": [
+                0.2286,
+                0.2838
+              ],
+              "edit_similarity": [
+                0.6023,
+                0.64
+              ]
+            }
+          }
+        },
+        "by_group": {
+          "ast": {
+            "count": 444,
+            "base": {
+              "exact_match": 0.1577,
+              "exact_match_stripped": 0.1577,
+              "edit_similarity": 0.5607
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.1239,
+                  0.1937
+                ],
+                "exact_match_stripped": [
+                  0.1239,
+                  0.1937
+                ],
+                "edit_similarity": [
+                  0.5353,
+                  0.5859
+                ]
+              }
+            }
+          },
+          "random": {
+            "count": 444,
+            "base": {
+              "exact_match": 0.3559,
+              "exact_match_stripped": 0.3559,
+              "edit_similarity": 0.6814
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.3131,
+                  0.4032
+                ],
+                "exact_match_stripped": [
+                  0.3131,
+                  0.4032
+                ],
+                "edit_similarity": [
+                  0.6542,
+                  0.7102
+                ]
+              }
+            }
+          }
+        },
+        "by_span_type": {
+          "ast:const": {
+            "count": 19,
+            "base": {
+              "exact_match": 0.0526,
+              "exact_match_stripped": 0.0526,
+              "edit_similarity": 0.5113
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1579
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1579
+                ],
+                "edit_similarity": [
+                  0.379,
+                  0.6531
+                ]
+              }
+            }
+          },
+          "ast:enum": {
+            "count": 8,
+            "base": {
+              "exact_match": 0.0,
+              "exact_match_stripped": 0.0,
+              "edit_similarity": 0.3792
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.0
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.0
+                ],
+                "edit_similarity": [
+                  0.2956,
+                  0.4603
+                ]
+              }
+            }
+          },
+          "ast:function": {
+            "count": 210,
+            "base": {
+              "exact_match": 0.0762,
+              "exact_match_stripped": 0.0762,
+              "edit_similarity": 0.528
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0429,
+                  0.1143
+                ],
+                "exact_match_stripped": [
+                  0.0429,
+                  0.1143
+                ],
+                "edit_similarity": [
+                  0.4964,
+                  0.5615
+                ]
+              }
+            }
+          },
+          "ast:impl": {
+            "count": 31,
+            "base": {
+              "exact_match": 0.0645,
+              "exact_match_stripped": 0.0645,
+              "edit_similarity": 0.545
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1613
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1613
+                ],
+                "edit_similarity": [
+                  0.4554,
+                  0.6357
+                ]
+              }
+            }
+          },
+          "ast:struct": {
+            "count": 19,
+            "base": {
+              "exact_match": 0.0526,
+              "exact_match_stripped": 0.0526,
+              "edit_similarity": 0.5472
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1579
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1579
+                ],
+                "edit_similarity": [
+                  0.4449,
+                  0.6509
+                ]
+              }
+            }
+          },
+          "ast:type_alias": {
+            "count": 16,
+            "base": {
+              "exact_match": 0.5625,
+              "exact_match_stripped": 0.5625,
+              "edit_similarity": 0.7635
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.3125,
+                  0.8125
+                ],
+                "exact_match_stripped": [
+                  0.3125,
+                  0.8125
+                ],
+                "edit_similarity": [
+                  0.6013,
+                  0.9004
+                ]
+              }
+            }
+          },
+          "ast:use": {
+            "count": 141,
+            "base": {
+              "exact_match": 0.2908,
+              "exact_match_stripped": 0.2908,
+              "edit_similarity": 0.6087
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.2199,
+                  0.3688
+                ],
+                "exact_match_stripped": [
+                  0.2199,
+                  0.3688
+                ],
+                "edit_similarity": [
+                  0.5588,
+                  0.6569
+                ]
+              }
+            }
+          },
+          "random:multi_line": {
+            "count": 241,
+            "base": {
+              "exact_match": 0.195,
+              "exact_match_stripped": 0.195,
+              "edit_similarity": 0.6192
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.1452,
+                  0.2448
+                ],
+                "exact_match_stripped": [
+                  0.1452,
+                  0.2448
+                ],
+                "edit_similarity": [
+                  0.583,
+                  0.6548
+                ]
+              }
+            }
+          },
+          "random:single_line": {
+            "count": 203,
+            "base": {
+              "exact_match": 0.5468,
+              "exact_match_stripped": 0.5468,
+              "edit_similarity": 0.7554
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.4778,
+                  0.6158
+                ],
+                "exact_match_stripped": [
+                  0.4778,
+                  0.6158
+                ],
+                "edit_similarity": [
+                  0.7095,
+                  0.7986
+                ]
+              }
+            }
+          }
+        },
+        "ci": {
+          "level": 0.95,
+          "method": "paired percentile bootstrap over held-out samples",
+          "n_boot": 2000,
+          "seed": 0
+        }
+      },
+      "vs_reference": {
+        "reference": "adapter on 4-bit base (results/reth/eval_summary.json)",
+        "identical_predictions": 489,
+        "delta": {
+          "exact_match": -0.0033,
+          "exact_match_stripped": -0.0033,
+          "edit_similarity": -0.0011
+        },
+        "delta_ci95": {
+          "exact_match": [
+            -0.0146,
+            0.0068
+          ],
+          "exact_match_stripped": [
+            -0.0146,
+            0.0068
+          ],
+          "edit_similarity": [
+            -0.0078,
+            0.0058
+          ]
+        }
+      }
+    },
+    "q8_0": {
+      "file": "Reth-FIM-6.7B-Q8_0.gguf",
+      "size_bytes": 7163755872,
+      "sha256": "42650e247874c8653e0e092727d337305e04b8eb4f7203e64cea938560005662",
+      "stop_types": {
+        "eos": 831,
+        "limit": 57
+      },
+      "num_samples": 888,
+      "metrics": {
+        "overall": {
+          "count": 888,
+          "base": {
+            "exact_match": 0.2556,
+            "exact_match_stripped": 0.2556,
+            "edit_similarity": 0.6219
+          },
+          "ci95": {
+            "base": {
+              "exact_match": [
+                0.2275,
+                0.2815
+              ],
+              "exact_match_stripped": [
+                0.2275,
+                0.2815
+              ],
+              "edit_similarity": [
+                0.603,
+                0.6409
+              ]
+            }
+          }
+        },
+        "by_group": {
+          "ast": {
+            "count": 444,
+            "base": {
+              "exact_match": 0.1554,
+              "exact_match_stripped": 0.1554,
+              "edit_similarity": 0.5651
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.1216,
+                  0.1914
+                ],
+                "exact_match_stripped": [
+                  0.1216,
+                  0.1914
+                ],
+                "edit_similarity": [
+                  0.5404,
+                  0.5915
+                ]
+              }
+            }
+          },
+          "random": {
+            "count": 444,
+            "base": {
+              "exact_match": 0.3559,
+              "exact_match_stripped": 0.3559,
+              "edit_similarity": 0.6787
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.3131,
+                  0.4032
+                ],
+                "exact_match_stripped": [
+                  0.3131,
+                  0.4032
+                ],
+                "edit_similarity": [
+                  0.6508,
+                  0.7073
+                ]
+              }
+            }
+          }
+        },
+        "by_span_type": {
+          "ast:const": {
+            "count": 19,
+            "base": {
+              "exact_match": 0.0526,
+              "exact_match_stripped": 0.0526,
+              "edit_similarity": 0.5128
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1579
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1579
+                ],
+                "edit_similarity": [
+                  0.3817,
+                  0.6528
+                ]
+              }
+            }
+          },
+          "ast:enum": {
+            "count": 8,
+            "base": {
+              "exact_match": 0.0,
+              "exact_match_stripped": 0.0,
+              "edit_similarity": 0.3789
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.0
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.0
+                ],
+                "edit_similarity": [
+                  0.2942,
+                  0.4598
+                ]
+              }
+            }
+          },
+          "ast:function": {
+            "count": 210,
+            "base": {
+              "exact_match": 0.0762,
+              "exact_match_stripped": 0.0762,
+              "edit_similarity": 0.5292
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0429,
+                  0.1143
+                ],
+                "exact_match_stripped": [
+                  0.0429,
+                  0.1143
+                ],
+                "edit_similarity": [
+                  0.4988,
+                  0.5626
+                ]
+              }
+            }
+          },
+          "ast:impl": {
+            "count": 31,
+            "base": {
+              "exact_match": 0.0323,
+              "exact_match_stripped": 0.0323,
+              "edit_similarity": 0.5626
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.0968
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.0968
+                ],
+                "edit_similarity": [
+                  0.4795,
+                  0.6463
+                ]
+              }
+            }
+          },
+          "ast:struct": {
+            "count": 19,
+            "base": {
+              "exact_match": 0.0526,
+              "exact_match_stripped": 0.0526,
+              "edit_similarity": 0.5357
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1579
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1579
+                ],
+                "edit_similarity": [
+                  0.4252,
+                  0.6519
+                ]
+              }
+            }
+          },
+          "ast:type_alias": {
+            "count": 16,
+            "base": {
+              "exact_match": 0.5625,
+              "exact_match_stripped": 0.5625,
+              "edit_similarity": 0.7631
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.3125,
+                  0.8125
+                ],
+                "exact_match_stripped": [
+                  0.3125,
+                  0.8125
+                ],
+                "edit_similarity": [
+                  0.6007,
+                  0.9004
+                ]
+              }
+            }
+          },
+          "ast:use": {
+            "count": 141,
+            "base": {
+              "exact_match": 0.2908,
+              "exact_match_stripped": 0.2908,
+              "edit_similarity": 0.6183
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.2199,
+                  0.3617
+                ],
+                "exact_match_stripped": [
+                  0.2199,
+                  0.3617
+                ],
+                "edit_similarity": [
+                  0.5691,
+                  0.668
+                ]
+              }
+            }
+          },
+          "random:multi_line": {
+            "count": 241,
+            "base": {
+              "exact_match": 0.195,
+              "exact_match_stripped": 0.195,
+              "edit_similarity": 0.6157
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.1452,
+                  0.2448
+                ],
+                "exact_match_stripped": [
+                  0.1452,
+                  0.2448
+                ],
+                "edit_similarity": [
+                  0.5801,
+                  0.652
+                ]
+              }
+            }
+          },
+          "random:single_line": {
+            "count": 203,
+            "base": {
+              "exact_match": 0.5468,
+              "exact_match_stripped": 0.5468,
+              "edit_similarity": 0.7536
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.4778,
+                  0.6158
+                ],
+                "exact_match_stripped": [
+                  0.4778,
+                  0.6158
+                ],
+                "edit_similarity": [
+                  0.7066,
+                  0.7977
+                ]
+              }
+            }
+          }
+        },
+        "ci": {
+          "level": 0.95,
+          "method": "paired percentile bootstrap over held-out samples",
+          "n_boot": 2000,
+          "seed": 0
+        }
+      },
+      "vs_reference": {
+        "reference": "merged-bf16",
+        "identical_predictions": 721,
+        "delta": {
+          "exact_match": -0.0012,
+          "exact_match_stripped": -0.0012,
+          "edit_similarity": 0.0008
+        },
+        "delta_ci95": {
+          "exact_match": [
+            -0.0056,
+            0.0023
+          ],
+          "exact_match_stripped": [
+            -0.0056,
+            0.0023
+          ],
+          "edit_similarity": [
+            -0.0028,
+            0.0046
+          ]
+        }
+      }
+    },
+    "q4_k_m": {
+      "file": "Reth-FIM-6.7B-Q4_K_M.gguf",
+      "size_bytes": 4082892128,
+      "sha256": "545f7bce56e05da5fc50858411462e68e5280f9cb53cca488688d8b2c7e63154",
+      "stop_types": {
+        "eos": 827,
+        "limit": 61
+      },
+      "num_samples": 888,
+      "metrics": {
+        "overall": {
+          "count": 888,
+          "base": {
+            "exact_match": 0.2579,
+            "exact_match_stripped": 0.2579,
+            "edit_similarity": 0.6268
+          },
+          "ci95": {
+            "base": {
+              "exact_match": [
+                0.2297,
+                0.2849
+              ],
+              "exact_match_stripped": [
+                0.2297,
+                0.2849
+              ],
+              "edit_similarity": [
+                0.6083,
+                0.6451
+              ]
+            }
+          }
+        },
+        "by_group": {
+          "ast": {
+            "count": 444,
+            "base": {
+              "exact_match": 0.1599,
+              "exact_match_stripped": 0.1599,
+              "edit_similarity": 0.5692
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.1261,
+                  0.1959
+                ],
+                "exact_match_stripped": [
+                  0.1261,
+                  0.1959
+                ],
+                "edit_similarity": [
+                  0.5448,
+                  0.5956
+                ]
+              }
+            }
+          },
+          "random": {
+            "count": 444,
+            "base": {
+              "exact_match": 0.3559,
+              "exact_match_stripped": 0.3559,
+              "edit_similarity": 0.6844
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.3108,
+                  0.4009
+                ],
+                "exact_match_stripped": [
+                  0.3108,
+                  0.4009
+                ],
+                "edit_similarity": [
+                  0.6567,
+                  0.7128
+                ]
+              }
+            }
+          }
+        },
+        "by_span_type": {
+          "ast:const": {
+            "count": 19,
+            "base": {
+              "exact_match": 0.0526,
+              "exact_match_stripped": 0.0526,
+              "edit_similarity": 0.5369
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1579
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1579
+                ],
+                "edit_similarity": [
+                  0.4015,
+                  0.6851
+                ]
+              }
+            }
+          },
+          "ast:enum": {
+            "count": 8,
+            "base": {
+              "exact_match": 0.0,
+              "exact_match_stripped": 0.0,
+              "edit_similarity": 0.3732
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.0
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.0
+                ],
+                "edit_similarity": [
+                  0.2979,
+                  0.45
+                ]
+              }
+            }
+          },
+          "ast:function": {
+            "count": 210,
+            "base": {
+              "exact_match": 0.0762,
+              "exact_match_stripped": 0.0762,
+              "edit_similarity": 0.5318
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0429,
+                  0.1143
+                ],
+                "exact_match_stripped": [
+                  0.0429,
+                  0.1143
+                ],
+                "edit_similarity": [
+                  0.5006,
+                  0.5651
+                ]
+              }
+            }
+          },
+          "ast:impl": {
+            "count": 31,
+            "base": {
+              "exact_match": 0.0645,
+              "exact_match_stripped": 0.0645,
+              "edit_similarity": 0.5369
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1613
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1613
+                ],
+                "edit_similarity": [
+                  0.4444,
+                  0.6316
+                ]
+              }
+            }
+          },
+          "ast:struct": {
+            "count": 19,
+            "base": {
+              "exact_match": 0.0526,
+              "exact_match_stripped": 0.0526,
+              "edit_similarity": 0.5601
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.0,
+                  0.1579
+                ],
+                "exact_match_stripped": [
+                  0.0,
+                  0.1579
+                ],
+                "edit_similarity": [
+                  0.4538,
+                  0.6669
+                ]
+              }
+            }
+          },
+          "ast:type_alias": {
+            "count": 16,
+            "base": {
+              "exact_match": 0.625,
+              "exact_match_stripped": 0.625,
+              "edit_similarity": 0.79
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.375,
+                  0.8125
+                ],
+                "exact_match_stripped": [
+                  0.375,
+                  0.8125
+                ],
+                "edit_similarity": [
+                  0.631,
+                  0.9195
+                ]
+              }
+            }
+          },
+          "ast:use": {
+            "count": 141,
+            "base": {
+              "exact_match": 0.2908,
+              "exact_match_stripped": 0.2908,
+              "edit_similarity": 0.6237
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.2199,
+                  0.3617
+                ],
+                "exact_match_stripped": [
+                  0.2199,
+                  0.3617
+                ],
+                "edit_similarity": [
+                  0.5774,
+                  0.6705
+                ]
+              }
+            }
+          },
+          "random:multi_line": {
+            "count": 241,
+            "base": {
+              "exact_match": 0.1867,
+              "exact_match_stripped": 0.1867,
+              "edit_similarity": 0.6195
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.1369,
+                  0.2365
+                ],
+                "exact_match_stripped": [
+                  0.1369,
+                  0.2365
+                ],
+                "edit_similarity": [
+                  0.5843,
+                  0.6541
+                ]
+              }
+            }
+          },
+          "random:single_line": {
+            "count": 203,
+            "base": {
+              "exact_match": 0.5567,
+              "exact_match_stripped": 0.5567,
+              "edit_similarity": 0.7613
+            },
+            "ci95": {
+              "base": {
+                "exact_match": [
+                  0.4877,
+                  0.6256
+                ],
+                "exact_match_stripped": [
+                  0.4877,
+                  0.6256
+                ],
+                "edit_similarity": [
+                  0.7165,
+                  0.8051
+                ]
+              }
+            }
+          }
+        },
+        "ci": {
+          "level": 0.95,
+          "method": "paired percentile bootstrap over held-out samples",
+          "n_boot": 2000,
+          "seed": 0
+        }
+      },
+      "vs_reference": {
+        "reference": "merged-bf16",
+        "identical_predictions": 547,
+        "delta": {
+          "exact_match": 0.0011,
+          "exact_match_stripped": 0.0011,
+          "edit_similarity": 0.0057
+        },
+        "delta_ci95": {
+          "exact_match": [
+            -0.0068,
+            0.0101
+          ],
+          "exact_match_stripped": [
+            -0.0068,
+            0.0101
+          ],
+          "edit_similarity": [
+            -0.0002,
+            0.012
+          ]
+        }
+      }
+    }
+  }
+}
