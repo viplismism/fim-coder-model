@@ -1,0 +1,805 @@
+{
+  "repo": "reth",
+  "model": "deepseek-ai/deepseek-coder-6.7b-base",
+  "adapter_path": "runs/reth/20261202-212204/adapter",
+  "num_samples": 888,
+  "full_held_out": true,
+  "metric_note": "exact match and edit similarity are string comparisons, not pass@1",
+  "metrics": {
+    "models": [
+      "base",
+      "finetuned"
+    ],
+    "overall": {
+      "count": 888,
+      "base": {
+        "exact_match": 0.098,
+        "exact_match_stripped": 0.0991,
+        "edit_similarity": 0.3467
+      },
+      "finetuned": {
+        "exact_match": 0.2601,
+        "exact_match_stripped": 0.2601,
+        "edit_similarity": 0.6222
+      },
+      "delta": {
+        "exact_match": 0.1621,
+        "exact_match_stripped": 0.161,
+        "edit_similarity": 0.2755
+      },
+      "ci95": {
+        "base": {
+          "exact_match": [
+            0.0788,
+            0.1171
+          ],
+          "exact_match_stripped": [
+            0.08,
+            0.1182
+          ],
+          "edit_similarity": [
+            0.3266,
+            0.3671
+          ]
+        },
+        "finetuned": {
+          "exact_match": [
+            0.2309,
+            0.2883
+          ],
+          "exact_match_stripped": [
+            0.2309,
+            0.2883
+          ],
+          "edit_similarity": [
+            0.6029,
+            0.6415
+          ]
+        },
+        "delta": {
+          "exact_match": [
+            0.1385,
+            0.1869
+          ],
+          "exact_match_stripped": [
+            0.1374,
+            0.1858
+          ],
+          "edit_similarity": [
+            0.2534,
+            0.2972
+          ]
+        }
+      }
+    },
+    "by_group": {
+      "ast": {
+        "count": 444,
+        "base": {
+          "exact_match": 0.0563,
+          "exact_match_stripped": 0.0586,
+          "edit_similarity": 0.3381
+        },
+        "finetuned": {
+          "exact_match": 0.1622,
+          "exact_match_stripped": 0.1622,
+          "edit_similarity": 0.5636
+        },
+        "delta": {
+          "exact_match": 0.1059,
+          "exact_match_stripped": 0.1036,
+          "edit_similarity": 0.2255
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.036,
+              0.0788
+            ],
+            "exact_match_stripped": [
+              0.0383,
+              0.0811
+            ],
+            "edit_similarity": [
+              0.3141,
+              0.3643
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.1284,
+              0.1982
+            ],
+            "exact_match_stripped": [
+              0.1284,
+              0.1982
+            ],
+            "edit_similarity": [
+              0.5377,
+              0.5902
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.0766,
+              0.1374
+            ],
+            "exact_match_stripped": [
+              0.0743,
+              0.1329
+            ],
+            "edit_similarity": [
+              0.1984,
+              0.2552
+            ]
+          }
+        }
+      },
+      "random": {
+        "count": 444,
+        "base": {
+          "exact_match": 0.1396,
+          "exact_match_stripped": 0.1396,
+          "edit_similarity": 0.3553
+        },
+        "finetuned": {
+          "exact_match": 0.3581,
+          "exact_match_stripped": 0.3581,
+          "edit_similarity": 0.6808
+        },
+        "delta": {
+          "exact_match": 0.2185,
+          "exact_match_stripped": 0.2185,
+          "edit_similarity": 0.3255
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.1104,
+              0.1734
+            ],
+            "exact_match_stripped": [
+              0.1104,
+              0.1734
+            ],
+            "edit_similarity": [
+              0.3232,
+              0.3874
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.3153,
+              0.4054
+            ],
+            "exact_match_stripped": [
+              0.3153,
+              0.4054
+            ],
+            "edit_similarity": [
+              0.6526,
+              0.7087
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.1824,
+              0.2591
+            ],
+            "exact_match_stripped": [
+              0.1824,
+              0.2591
+            ],
+            "edit_similarity": [
+              0.2908,
+              0.3614
+            ]
+          }
+        }
+      }
+    },
+    "by_span_type": {
+      "ast:const": {
+        "count": 19,
+        "base": {
+          "exact_match": 0.0,
+          "exact_match_stripped": 0.0,
+          "edit_similarity": 0.1107
+        },
+        "finetuned": {
+          "exact_match": 0.0526,
+          "exact_match_stripped": 0.0526,
+          "edit_similarity": 0.5057
+        },
+        "delta": {
+          "exact_match": 0.0526,
+          "exact_match_stripped": 0.0526,
+          "edit_similarity": 0.395
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.0,
+              0.0
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0
+            ],
+            "edit_similarity": [
+              0.0853,
+              0.1406
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.0,
+              0.1579
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.1579
+            ],
+            "edit_similarity": [
+              0.3729,
+              0.65
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.0,
+              0.1579
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.1579
+            ],
+            "edit_similarity": [
+              0.2558,
+              0.5447
+            ]
+          }
+        }
+      },
+      "ast:enum": {
+        "count": 8,
+        "base": {
+          "exact_match": 0.0,
+          "exact_match_stripped": 0.0,
+          "edit_similarity": 0.2929
+        },
+        "finetuned": {
+          "exact_match": 0.0,
+          "exact_match_stripped": 0.0,
+          "edit_similarity": 0.3156
+        },
+        "delta": {
+          "exact_match": 0.0,
+          "exact_match_stripped": 0.0,
+          "edit_similarity": 0.0227
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.0,
+              0.0
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0
+            ],
+            "edit_similarity": [
+              0.2266,
+              0.3776
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.0,
+              0.0
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0
+            ],
+            "edit_similarity": [
+              0.2206,
+              0.4134
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.0,
+              0.0
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0
+            ],
+            "edit_similarity": [
+              -0.0498,
+              0.0875
+            ]
+          }
+        }
+      },
+      "ast:function": {
+        "count": 210,
+        "base": {
+          "exact_match": 0.0476,
+          "exact_match_stripped": 0.0476,
+          "edit_similarity": 0.3989
+        },
+        "finetuned": {
+          "exact_match": 0.0905,
+          "exact_match_stripped": 0.0905,
+          "edit_similarity": 0.5251
+        },
+        "delta": {
+          "exact_match": 0.0429,
+          "exact_match_stripped": 0.0429,
+          "edit_similarity": 0.1262
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.0238,
+              0.081
+            ],
+            "exact_match_stripped": [
+              0.0238,
+              0.081
+            ],
+            "edit_similarity": [
+              0.3698,
+              0.4306
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.0524,
+              0.1333
+            ],
+            "exact_match_stripped": [
+              0.0524,
+              0.1333
+            ],
+            "edit_similarity": [
+              0.4941,
+              0.5605
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.0143,
+              0.0762
+            ],
+            "exact_match_stripped": [
+              0.0143,
+              0.0762
+            ],
+            "edit_similarity": [
+              0.0994,
+              0.1568
+            ]
+          }
+        }
+      },
+      "ast:impl": {
+        "count": 31,
+        "base": {
+          "exact_match": 0.0,
+          "exact_match_stripped": 0.0,
+          "edit_similarity": 0.4112
+        },
+        "finetuned": {
+          "exact_match": 0.0323,
+          "exact_match_stripped": 0.0323,
+          "edit_similarity": 0.544
+        },
+        "delta": {
+          "exact_match": 0.0323,
+          "exact_match_stripped": 0.0323,
+          "edit_similarity": 0.1328
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.0,
+              0.0
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0
+            ],
+            "edit_similarity": [
+              0.329,
+              0.4979
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.0,
+              0.0968
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0968
+            ],
+            "edit_similarity": [
+              0.4496,
+              0.636
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.0,
+              0.0968
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0968
+            ],
+            "edit_similarity": [
+              0.0555,
+              0.2148
+            ]
+          }
+        }
+      },
+      "ast:struct": {
+        "count": 19,
+        "base": {
+          "exact_match": 0.0,
+          "exact_match_stripped": 0.0,
+          "edit_similarity": 0.3957
+        },
+        "finetuned": {
+          "exact_match": 0.0526,
+          "exact_match_stripped": 0.0526,
+          "edit_similarity": 0.5321
+        },
+        "delta": {
+          "exact_match": 0.0526,
+          "exact_match_stripped": 0.0526,
+          "edit_similarity": 0.1364
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.0,
+              0.0
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.0
+            ],
+            "edit_similarity": [
+              0.3096,
+              0.4859
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.0,
+              0.1579
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.1579
+            ],
+            "edit_similarity": [
+              0.4218,
+              0.6476
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.0,
+              0.1579
+            ],
+            "exact_match_stripped": [
+              0.0,
+              0.1579
+            ],
+            "edit_similarity": [
+              0.0392,
+              0.2448
+            ]
+          }
+        }
+      },
+      "ast:type_alias": {
+        "count": 16,
+        "base": {
+          "exact_match": 0.3125,
+          "exact_match_stripped": 0.375,
+          "edit_similarity": 0.4705
+        },
+        "finetuned": {
+          "exact_match": 0.625,
+          "exact_match_stripped": 0.625,
+          "edit_similarity": 0.7883
+        },
+        "delta": {
+          "exact_match": 0.3125,
+          "exact_match_stripped": 0.25,
+          "edit_similarity": 0.3178
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.0625,
+              0.5625
+            ],
+            "exact_match_stripped": [
+              0.125,
+              0.625
+            ],
+            "edit_similarity": [
+              0.261,
+              0.6829
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.375,
+              0.8125
+            ],
+            "exact_match_stripped": [
+              0.375,
+              0.8125
+            ],
+            "edit_similarity": [
+              0.6277,
+              0.9196
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.125,
+              0.5625
+            ],
+            "exact_match_stripped": [
+              0.0625,
+              0.4375
+            ],
+            "edit_similarity": [
+              0.137,
+              0.5118
+            ]
+          }
+        }
+      },
+      "ast:use": {
+        "count": 141,
+        "base": {
+          "exact_match": 0.0709,
+          "exact_match_stripped": 0.0709,
+          "edit_similarity": 0.2419
+        },
+        "finetuned": {
+          "exact_match": 0.2837,
+          "exact_match_stripped": 0.2837,
+          "edit_similarity": 0.6257
+        },
+        "delta": {
+          "exact_match": 0.2128,
+          "exact_match_stripped": 0.2128,
+          "edit_similarity": 0.3838
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.0284,
+              0.1206
+            ],
+            "exact_match_stripped": [
+              0.0284,
+              0.1206
+            ],
+            "edit_similarity": [
+              0.1932,
+              0.2945
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.2128,
+              0.3617
+            ],
+            "exact_match_stripped": [
+              0.2128,
+              0.3617
+            ],
+            "edit_similarity": [
+              0.5788,
+              0.6752
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.1489,
+              0.2766
+            ],
+            "exact_match_stripped": [
+              0.1489,
+              0.2766
+            ],
+            "edit_similarity": [
+              0.3338,
+              0.4364
+            ]
+          }
+        }
+      },
+      "random:multi_line": {
+        "count": 241,
+        "base": {
+          "exact_match": 0.0581,
+          "exact_match_stripped": 0.0581,
+          "edit_similarity": 0.3631
+        },
+        "finetuned": {
+          "exact_match": 0.1867,
+          "exact_match_stripped": 0.1867,
+          "edit_similarity": 0.6159
+        },
+        "delta": {
+          "exact_match": 0.1286,
+          "exact_match_stripped": 0.1286,
+          "edit_similarity": 0.2528
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.029,
+              0.0913
+            ],
+            "exact_match_stripped": [
+              0.029,
+              0.0913
+            ],
+            "edit_similarity": [
+              0.3273,
+              0.4009
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.1369,
+              0.2365
+            ],
+            "exact_match_stripped": [
+              0.1369,
+              0.2365
+            ],
+            "edit_similarity": [
+              0.581,
+              0.6524
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.0871,
+              0.1701
+            ],
+            "exact_match_stripped": [
+              0.0871,
+              0.1701
+            ],
+            "edit_similarity": [
+              0.2126,
+              0.2922
+            ]
+          }
+        }
+      },
+      "random:single_line": {
+        "count": 203,
+        "base": {
+          "exact_match": 0.2365,
+          "exact_match_stripped": 0.2365,
+          "edit_similarity": 0.3461
+        },
+        "finetuned": {
+          "exact_match": 0.5616,
+          "exact_match_stripped": 0.5616,
+          "edit_similarity": 0.7579
+        },
+        "delta": {
+          "exact_match": 0.3251,
+          "exact_match_stripped": 0.3251,
+          "edit_similarity": 0.4118
+        },
+        "ci95": {
+          "base": {
+            "exact_match": [
+              0.1773,
+              0.2956
+            ],
+            "exact_match_stripped": [
+              0.1773,
+              0.2956
+            ],
+            "edit_similarity": [
+              0.29,
+              0.4018
+            ]
+          },
+          "finetuned": {
+            "exact_match": [
+              0.4926,
+              0.6256
+            ],
+            "exact_match_stripped": [
+              0.4926,
+              0.6256
+            ],
+            "edit_similarity": [
+              0.7109,
+              0.8019
+            ]
+          },
+          "delta": {
+            "exact_match": [
+              0.2562,
+              0.3941
+            ],
+            "exact_match_stripped": [
+              0.2562,
+              0.3941
+            ],
+            "edit_similarity": [
+              0.3536,
+              0.4704
+            ]
+          }
+        }
+      }
+    },
+    "ci": {
+      "level": 0.95,
+      "method": "paired percentile bootstrap over held-out samples",
+      "n_boot": 2000,
+      "seed": 0
+    }
+  },
+  "humaneval_infilling": {
+    "status": "ok",
+    "benchmark": "HumanEval-SingleLineInfilling",
+    "metric": "pass@1 (greedy, unit tests executed)",
+    "ci_method": "95% Wilson score interval per model; paired bootstrap over tasks for delta",
+    "base": {
+      "status": "ok",
+      "num_tasks": 1033,
+      "passed": 917,
+      "pass_at_1": 0.8877,
+      "ci95": [
+        0.867,
+        0.9055
+      ]
+    },
+    "finetuned": {
+      "status": "ok",
+      "num_tasks": 1033,
+      "passed": 936,
+      "pass_at_1": 0.9061,
+      "ci95": [
+        0.8868,
+        0.9224
+      ]
+    },
+    "delta_pass_at_1": 0.0184,
+    "delta_ci95": [
+      0.0068,
+      0.031
+    ],
+    "paired_outcomes": {
+      "both_pass": 905,
+      "base_only": 12,
+      "finetuned_only": 31,
+      "neither": 85
+    }
+  }
+}
