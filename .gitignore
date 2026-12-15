@@ -26,6 +26,9 @@ exports/
 # Data (large generated files)
 data/
 
+# Blog / release drafts (kept outside the harness repo)
+blog/
+
 # Rust build
 ast_extractor/target/
 
