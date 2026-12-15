@@ -16,7 +16,7 @@ TOKENS = {
 }
 
 
-def make_cfg(tmp_path: Path, style="deepseek", **serving) -> HarnessConfig:
+def make_cfg(tmp_path: Path, style="deepseek", quantization="q5_k_m", **serving) -> HarnessConfig:
     return HarnessConfig.model_validate(
         {
             "repo": {"name": "toy", "local_path": str(tmp_path), "language": "rust"},
@@ -28,7 +28,7 @@ def make_cfg(tmp_path: Path, style="deepseek", **serving) -> HarnessConfig:
             },
             "training": {"runs_dir": str(tmp_path / "runs")},
             "export": {
-                "quantization": "q5_k_m",
+                "quantization": quantization,
                 "ollama_model_name": "toy-fim",
                 "output_dir": str(tmp_path / "exports"),
             },
@@ -101,7 +101,7 @@ def test_convert_to_gguf_invocations(tmp_path, monkeypatch, recorded_runs):
     monkeypatch.setenv("LLAMA_CPP_DIR", str(root))
     merged, out = tmp_path / "merged", tmp_path / "out"
 
-    result = gguf.convert_to_gguf(merged, out, "toy-fim", "q4_k_m")
+    (result,) = gguf.convert_to_gguf(merged, out, "toy-fim", "q4_k_m")
 
     f16 = out / "toy-fim-f16.gguf"
     assert result == out / "toy-fim-q4_k_m.gguf"
@@ -118,6 +118,33 @@ def test_convert_to_gguf_invocations(tmp_path, monkeypatch, recorded_runs):
         [str(root / "build/bin/llama-quantize"), str(f16), str(result), "Q4_K_M"],
     ]
     assert out.is_dir()
+
+
+def test_convert_once_quantize_each(tmp_path, monkeypatch, recorded_runs):
+    root = fake_llama_cpp(tmp_path / "llama.cpp")
+    monkeypatch.setenv("LLAMA_CPP_DIR", str(root))
+    out = tmp_path / "out"
+    f16 = out / "toy-fim-f16.gguf"
+
+    result = gguf.convert_to_gguf(tmp_path / "merged", out, "toy-fim", ["q4_k_m", "q8_0"])
+
+    assert result == [out / "toy-fim-q4_k_m.gguf", out / "toy-fim-q8_0.gguf"]
+    assert [cmd[1].endswith("convert_hf_to_gguf.py") for cmd in recorded_runs] == [
+        True,
+        False,
+        False,
+    ]
+    assert recorded_runs[1:] == [
+        [str(root / "build/bin/llama-quantize"), str(f16), str(result[0]), "Q4_K_M"],
+        [str(root / "build/bin/llama-quantize"), str(f16), str(result[1]), "Q8_0"],
+    ]
+
+
+def test_convert_requires_a_quantization(tmp_path, monkeypatch, recorded_runs):
+    monkeypatch.setenv("LLAMA_CPP_DIR", str(fake_llama_cpp(tmp_path / "lc")))
+    with pytest.raises(ValueError, match="at least one"):
+        gguf.convert_to_gguf(tmp_path / "m", tmp_path / "o", "x", [])
+    assert recorded_runs == []
 
 
 @pytest.mark.parametrize("quant", ["q5_k_m", "q8_0"])
@@ -159,11 +186,12 @@ def mocked_export(monkeypatch):
         merged_dir.mkdir(parents=True)
         return merged_dir
 
-    def fake_convert(merged_dir, out_dir, model_name, quantization):
-        calls["convert"] = (merged_dir, out_dir, model_name, quantization)
-        path = out_dir / f"{model_name}-{quantization}.gguf"
-        path.write_bytes(b"GGUF")
-        return path
+    def fake_convert(merged_dir, out_dir, model_name, quantizations):
+        calls["convert"] = (merged_dir, out_dir, model_name, list(quantizations))
+        paths = [out_dir / f"{model_name}-{q}.gguf" for q in quantizations]
+        for path in paths:
+            path.write_bytes(b"GGUF")
+        return paths
 
     monkeypatch.setattr(export, "merge_adapter", fake_merge)
     monkeypatch.setattr(export, "convert_to_gguf", fake_convert)
@@ -180,11 +208,47 @@ def test_export_run_writes_modelfile(tmp_path, mocked_export, capsys):
 
     assert export_dir == tmp_path / "exports/toy"
     assert mocked_export["merge"] == (adapter, export_dir / "merged")
-    assert mocked_export["convert"] == (export_dir / "merged", export_dir, "toy-fim", "q5_k_m")
-    modelfile = export_dir / "Modelfile"
-    assert modelfile.read_text(encoding="utf-8").startswith("FROM ./toy-fim-q5_k_m.gguf\n")
+    assert mocked_export["convert"] == (export_dir / "merged", export_dir, "toy-fim", ["q5_k_m"])
+    for name in ("Modelfile", "Modelfile.q5_k_m"):
+        text = (export_dir / name).read_text(encoding="utf-8")
+        assert text.startswith("FROM ./toy-fim-q5_k_m.gguf\n")
     out = capsys.readouterr().out
-    assert "ollama create toy-fim -f" in out and "Modelfile" in out
+    assert f"ollama create toy-fim:q5_k_m -f {export_dir / 'Modelfile.q5_k_m'}" in out
+
+
+def test_export_run_multiple_quantizations(tmp_path, mocked_export, capsys):
+    (tmp_path / "runs/toy/20260101-000000/adapter").mkdir(parents=True)
+    export_dir = export.run(make_cfg(tmp_path, quantization=["q4_k_m", "q8_0"]))
+
+    assert mocked_export["convert"][3] == ["q4_k_m", "q8_0"]
+
+    def first(name: str) -> str:
+        return (export_dir / name).read_text(encoding="utf-8").splitlines()[0]
+
+    assert first("Modelfile") == "FROM ./toy-fim-q4_k_m.gguf"  # primary = first listed
+    assert first("Modelfile.q4_k_m") == "FROM ./toy-fim-q4_k_m.gguf"
+    assert first("Modelfile.q8_0") == "FROM ./toy-fim-q8_0.gguf"
+    out = capsys.readouterr().out
+    assert f"ollama create toy-fim:q4_k_m -f {export_dir / 'Modelfile.q4_k_m'}" in out
+    assert f"ollama create toy-fim:q8_0 -f {export_dir / 'Modelfile.q8_0'}" in out
+
+
+def test_export_fails_fast_without_sentencepiece(tmp_path, mocked_export, monkeypatch):
+    (tmp_path / "runs/toy/r/adapter").mkdir(parents=True)
+    real_find_spec = export.importlib.util.find_spec
+    monkeypatch.setattr(
+        export.importlib.util,
+        "find_spec",
+        lambda name, *a: None if name == "sentencepiece" else real_find_spec(name, *a),
+    )
+    with pytest.raises(RuntimeError, match="sentencepiece"):
+        export.run(make_cfg(tmp_path))
+    assert "merge" not in mocked_export
+
+
+def test_sentencepiece_is_installed():
+    # declared in pyproject because llama.cpp's converter imports it even for BPE vocabs
+    assert export.importlib.util.find_spec("sentencepiece") is not None
 
 
 def test_export_run_uses_explicit_adapter_path(tmp_path, mocked_export):

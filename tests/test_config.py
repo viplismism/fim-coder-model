@@ -127,3 +127,20 @@ def test_loads_synthetic_python_repo_config(tmp_path):
     assert cfg.repo.url is None
     assert cfg.model.fim_style == "qwen"
     assert "reth" not in cfg.model_dump_json().lower()
+
+
+def test_export_quantization_accepts_one_or_many():
+    raw = _base_raw()
+    assert HarnessConfig.model_validate(raw).export.quantization == ["q4_k_m", "q8_0"]
+    raw["export"]["quantization"] = "q5_k_m"
+    assert HarnessConfig.model_validate(raw).export.quantization == ["q5_k_m"]
+    del raw["export"]["quantization"]
+    assert HarnessConfig.model_validate(raw).export.quantization == ["q4_k_m"]
+
+
+@pytest.mark.parametrize("bad", [[], ["q4_k_m", "q4_k_m"], ["q3_k_s"], "f16"])
+def test_export_quantization_rejects_bad_values(bad):
+    raw = _base_raw()
+    raw["export"]["quantization"] = bad
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)

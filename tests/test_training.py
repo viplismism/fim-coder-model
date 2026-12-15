@@ -408,4 +408,3 @@ def test_completion_only_loss_masks_prompt_and_supervises_middle_plus_eos(tmp_pa
     assert labels[: len(prompt_ids)] == [-100] * len(prompt_ids)
     assert labels[len(prompt_ids) :] == input_ids[len(prompt_ids) :]
     assert labels[-1] == tokenizer.eos_token_id
-
