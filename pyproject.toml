@@ -23,6 +23,9 @@ dependencies = [
     "datasets>=3.0.0",
     # pyarrow 26 requires NumPy 2, which conflicts with numpy<2 above.
     "pyarrow<26",
+    # llama.cpp's convert_hf_to_gguf.py (run by `fim-coder export`) imports it even for
+    # BPE tokenizers such as DeepSeek-Coder's.
+    "sentencepiece>=0.2.0",
 ]
 
 [project.optional-dependencies]
