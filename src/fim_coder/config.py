@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class _Section(BaseModel):
@@ -133,10 +133,28 @@ class EvaluationConfig(_Section):
     output_dir: str = "results"
 
 
+GGUFQuant = Literal["q4_k_m", "q5_k_m", "q8_0"]
+
+
 class ExportConfig(_Section):
-    quantization: Literal["q4_k_m", "q5_k_m", "q8_0"] = "q4_k_m"
+    # One quantization or a list; all are produced from a single f16 GGUF conversion.
+    # The first entry is the primary one (plain `Modelfile`).
+    quantization: list[GGUFQuant] = Field(default_factory=lambda: ["q4_k_m"])
     ollama_model_name: str = "fim-coder"
     output_dir: str = "exports"
+
+    @field_validator("quantization", mode="before")
+    @classmethod
+    def _one_or_many(cls, value: object) -> object:
+        return [value] if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _check_quantization(self) -> ExportConfig:
+        if not self.quantization:
+            raise ValueError("export.quantization must name at least one quantization")
+        if len(set(self.quantization)) != len(self.quantization):
+            raise ValueError("export.quantization contains duplicates")
+        return self
 
 
 class ServingConfig(_Section):

@@ -662,3 +662,35 @@ def test_tiny_model_eval_cpu_smoke(tmp_path, tiny_model_dir, cpu_env):
     assert all(isinstance(r["finetuned_prediction"], str) for r in rows)
     # random weights: the adapter must actually change at least one prediction
     assert any(r["base_prediction"] != r["finetuned_prediction"] for r in rows)
+
+
+# --- device placement ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("cuda", "expected"), [(True, {"": 0}), (False, {"": "cpu"})])
+def test_eval_model_is_pinned_to_one_device(tmp_path, monkeypatch, cuda, expected):
+    torch = pytest.importorskip("torch")
+    import transformers
+
+    from fim_coder.evaluation import inference
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    seen = {}
+
+    class FakeModel:
+        def eval(self):
+            seen["eval"] = True
+
+    def fake_from_pretrained(name, **kwargs):
+        seen.update(kwargs)
+        return FakeModel()
+
+    monkeypatch.setattr(transformers.AutoModelForCausalLM, "from_pretrained", fake_from_pretrained)
+    cfg = make_cfg(tmp_path)
+    cfg = cfg.model_copy(
+        update={"quantization": cfg.quantization.model_copy(update={"load_in_4bit": False})}
+    )
+    inference.load_eval_model(cfg)
+    assert seen["device_map"] == expected  # never "auto": no silent disk offload
+    assert seen["eval"] is True

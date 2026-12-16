@@ -21,6 +21,7 @@ __all__ = [
     "clean_completion",
     "cut_at_stop_ids",
     "generate_completions",
+    "inference_device_map",
     "load_eval_model",
     "resolve_adapter_path",
     "truncate_at",
@@ -61,8 +62,23 @@ def resolve_adapter_path(cfg: HarnessConfig) -> Path | None:
     return max(adapters, key=lambda p: (p.stat().st_mtime, p.parent.name))
 
 
+def inference_device_map() -> dict[str, int | str]:
+    """Place the whole model on one device: the current CUDA GPU, else the CPU.
+
+    ``device_map="auto"`` plans placement from the free memory CUDA reports. On
+    unified-memory GPUs (e.g. NVIDIA GB10) that figure excludes reclaimable page
+    cache, so with another process holding memory it silently offloaded layers to
+    disk and generation crawled. Pinning fails loudly (OOM) instead.
+    """
+    import torch
+
+    if torch.cuda.is_available():
+        return {"": torch.cuda.current_device()}
+    return {"": "cpu"}
+
+
 def load_eval_model(cfg: HarnessConfig) -> Any:
-    """Base model for inference, quantized the same way it was trained."""
+    """Base model for inference, quantized the same way it was trained, on a single device."""
     from transformers import AutoModelForCausalLM
 
     from fim_coder.training.qlora import build_bnb_config, resolve_dtype
@@ -70,7 +86,7 @@ def load_eval_model(cfg: HarnessConfig) -> Any:
     model = AutoModelForCausalLM.from_pretrained(
         cfg.model.name,
         quantization_config=build_bnb_config(cfg.quantization),
-        device_map="auto",
+        device_map=inference_device_map(),
         torch_dtype=resolve_dtype(cfg.quantization.compute_dtype),
     )
     model.eval()

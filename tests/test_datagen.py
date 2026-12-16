@@ -379,7 +379,9 @@ class _CharTokenizer:
                 i += 1
         return ids
 
-    def decode(self, ids, skip_special_tokens: bool = False, clean_up_tokenization_spaces: bool = False) -> str:
+    def decode(
+        self, ids, skip_special_tokens: bool = False, clean_up_tokenization_spaces: bool = False
+    ) -> str:
         out = []
         for i in ids:
             if i == 999:

@@ -35,8 +35,8 @@ def render_modelfile(gguf_filename: str, cfg: HarnessConfig) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_modelfile(gguf_path: Path, cfg: HarnessConfig) -> Path:
+def write_modelfile(gguf_path: Path, cfg: HarnessConfig, name: str = "Modelfile") -> Path:
     gguf_path = Path(gguf_path)
-    path = gguf_path.parent / "Modelfile"
+    path = gguf_path.parent / name
     path.write_text(render_modelfile(gguf_path.name, cfg), encoding="utf-8")
     return path

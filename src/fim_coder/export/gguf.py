@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 CONVERT_SCRIPT = "convert_hf_to_gguf.py"
@@ -47,12 +48,17 @@ def find_llama_cpp() -> tuple[Path, Path]:
     return convert, quantize
 
 
-def convert_to_gguf(merged_dir: Path, out_dir: Path, model_name: str, quantization: str) -> Path:
-    """HF safetensors -> ``<name>-f16.gguf`` -> ``<name>-<quantization>.gguf``.
+def convert_to_gguf(
+    merged_dir: Path, out_dir: Path, model_name: str, quantizations: str | Sequence[str]
+) -> list[Path]:
+    """HF safetensors -> ``<name>-f16.gguf`` -> one ``<name>-<quant>.gguf`` per quantization.
 
-    The f16 file is kept next to the quantized one so other quantizations can be
-    produced without reconverting.
+    The f16 conversion runs once; the f16 file is kept so further quantizations can
+    be produced without reconverting. Returns the quantized paths in the given order.
     """
+    quants = [quantizations] if isinstance(quantizations, str) else list(quantizations)
+    if not quants:
+        raise ValueError("at least one quantization is required")
     convert, quantize = find_llama_cpp()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -62,6 +68,9 @@ def convert_to_gguf(merged_dir: Path, out_dir: Path, model_name: str, quantizati
         [sys.executable, str(convert), str(merged_dir), "--outfile", str(f16), "--outtype", "f16"],
         check=True,
     )
-    quantized = out_dir / f"{model_name}-{quantization}.gguf"
-    subprocess.run([str(quantize), str(f16), str(quantized), quantization.upper()], check=True)
-    return quantized
+    outputs = []
+    for quant in quants:
+        quantized = out_dir / f"{model_name}-{quant}.gguf"
+        subprocess.run([str(quantize), str(f16), str(quantized), quant.upper()], check=True)
+        outputs.append(quantized)
+    return outputs
