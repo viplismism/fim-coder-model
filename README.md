@@ -8,6 +8,26 @@ serves an OpenAI-compatible completions API, and renders a self-contained HTML r
 `configs/reth.yaml` ([paradigmxyz/reth](https://github.com/paradigmxyz/reth) with
 DeepSeek-Coder-6.7B) is the reference config.
 
+## Reference model: Reth-FIM 6.7B
+
+Built with this harness from `configs/reth.yaml` (DeepSeek-Coder-6.7B-base, QLoRA r=64 / alpha=128,
+step 4500):
+
+- [jyosalabs/Reth-FIM-6.7B](https://huggingface.co/jyosalabs/Reth-FIM-6.7B): LoRA adapter
+- [jyosalabs/Reth-FIM-6.7B-GGUF](https://huggingface.co/jyosalabs/Reth-FIM-6.7B-GGUF): GGUF builds
+  (q4_k_m, q8_0) for llama.cpp, Ollama and LM Studio
+
+| Held-out reth (n=888)        | Base  | Fine-tuned | Δ (95% CI)            |
+|------------------------------|-------|------------|-----------------------|
+| Exact match                  | 9.8%  | 26.0%      | +16.2 [+13.9, +18.7]  |
+| Edit similarity              | 34.7% | 62.2%      | +27.6 [+25.3, +29.7]  |
+| HumanEval single-line pass@1 | 88.8% | 90.6%      | +1.8 [+0.7, +3.1]     |
+
+GGUF (same held-out set): q8_0 EM 25.6 / ES 62.2, q4_k_m EM 25.8 / ES 62.7 (merged bf16:
+25.7 / 62.1). Full numbers are in `results/reth/eval_summary.json` and
+`results/reth/gguf_eval_summary.json`. `fim-coder export` names its files `reth-fim-<quant>.gguf`
+(from `export.ollama_model_name`); they were renamed to `Reth-FIM-6.7B-<QUANT>.gguf` on the Hub.
+
 ## Install
 
 ```bash
@@ -80,3 +100,10 @@ tests/              pytest suite (CPU-only; tiny offline models for smoke tests)
 ```
 
 Run the checks with `ruff check src tests`, `pytest`, and `cd ast_extractor && cargo test`.
+
+## License
+
+The harness code is MIT-licensed (see [LICENSE](LICENSE)). The released Reth-FIM 6.7B weights
+are a derivative of DeepSeek-Coder-6.7B-base and are distributed under the
+[DeepSeek Model License](https://github.com/deepseek-ai/DeepSeek-Coder/blob/main/LICENSE-MODEL);
+see the [Hugging Face card](https://huggingface.co/jyosalabs/Reth-FIM-6.7B) for details.
