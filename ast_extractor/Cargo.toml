@@ -2,6 +2,7 @@
 name = "ast_extractor"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "Extracts Rust AST node spans from a repository as NDJSON."
 publish = false
 
