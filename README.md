@@ -1,7 +1,7 @@
 <a name="top"></a>
 
 <p align="center">
-  <img src="assets/logo.svg" alt="fim-coder logo" width="120">
+  <img src="assets/logo.svg" alt="Reth-FIM logo" width="120">
 </p>
 
 <h1 align="center">fim-coder-model</h1>
@@ -38,7 +38,14 @@
   <a href="#pipeline">Pipeline</a> &nbsp;·&nbsp;
   <a href="#configuration">Configuration</a> &nbsp;·&nbsp;
   <a href="#layout">Layout</a> &nbsp;·&nbsp;
+  <a href="#acknowledgements">Acknowledgements</a> &nbsp;·&nbsp;
   <a href="#license">License</a>
+</p>
+
+<p align="center">
+  <a href="https://jyosalabs.ai/">Jyosa Labs</a> &nbsp;·&nbsp;
+  <a href="https://jyosalabs.ai/research/">Jyosa Labs Research</a> &nbsp;·&nbsp;
+  <a href="https://viplismism.github.io/2026/12/06/training-your-own-code-completion-model">Release writeup</a>
 </p>
 
 ---
@@ -104,6 +111,7 @@ the 4-bit base model; the merged bf16 model scores 25.7 / 62.1. `fim-coder expor
 ## 🚀 Quick Start
 
 ```bash
+git clone https://github.com/viplismism/fim-coder-model.git && cd fim-coder-model
 pip install -e ".[train,serve,dev]"
 ```
 
@@ -172,6 +180,12 @@ Nothing is pushed to the Hugging Face Hub or Ollama by the harness; `export` onl
 
 Held-out reth: 888 samples from 26 files that never appear in training. Δ is fine-tuned minus base,
 with a 95% paired bootstrap CI.
+
+<p align="center">
+  <img src="assets/results-six-panel.png" alt="Reth-FIM 6.7B versus DeepSeek-Coder-6.7B on held-out reth and HumanEval-Infilling" width="720">
+  <br>
+  <em>Reth-FIM 6.7B (QLoRA r=64) versus DeepSeek-Coder-6.7B-base on held-out reth and HumanEval-Infilling.</em>
+</p>
 
 | Held-out reth (n=888) | Base | Fine-tuned | Δ (95% CI) |
 | --- | ---: | ---: | ---: |
@@ -282,11 +296,36 @@ ast_extractor/      Rust crate: syn-based AST spans -> NDJSON
 src/fim_coder/      CLI, config schema, tokenizer guard, and one package per stage:
                     datagen/ training/ evaluation/ export/ serving/ reporting/
 results/reth/       committed eval summaries for the reference model
-assets/             README logo
+assets/             README logo and results chart
 tests/              pytest suite (CPU-only; tiny offline models for smoke tests)
 ```
 
 Run the checks with `ruff check src tests`, `pytest`, and `cd ast_extractor && cargo test`.
+GitHub Actions runs the same checks on push and pull request to `main`.
+
+<a name="acknowledgements"></a>
+
+## 🙏 Acknowledgements
+
+Reth-FIM 6.7B is a QLoRA adapter on
+[deepseek-ai/deepseek-coder-6.7b-base](https://huggingface.co/deepseek-ai/deepseek-coder-6.7b-base),
+trained on [paradigmxyz/reth](https://github.com/paradigmxyz/reth).
+The harness is from [Jyosa Labs](https://jyosalabs.ai/); the reference run is written up on
+[Jyosa Labs Research](https://jyosalabs.ai/research/) and in
+[Training your own code completion model](https://viplismism.github.io/2026/12/06/training-your-own-code-completion-model).
+
+### Citation
+
+```bibtex
+@misc{maheshwari2026rethfim,
+  author       = {Maheshwari, Vipul},
+  title        = {Reth-{FIM} 6.7B and fim-coder-model},
+  year         = {2026},
+  organization = {Jyosa Labs},
+  url          = {https://github.com/viplismism/fim-coder-model},
+  note         = {QLoRA adapter on deepseek-ai/deepseek-coder-6.7b-base, trained on paradigmxyz/reth}
+}
+```
 
 <a name="license"></a>
 

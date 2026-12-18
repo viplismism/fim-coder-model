@@ -25,6 +25,6 @@
 ## Checklist
 
 - [ ] Branch uses conventional prefix (`feat/`, `fix/`, `data/`, `exp/`)
-- [ ] Small, conventional commits (no `Co-authored-by` or AI/coding-agent trailers)
+- [ ] Small, conventional commits (no `Co-authored-by` trailers)
 - [ ] No artifacts, datasets, or secrets committed
-- [ ] Nothing published externally (HF / public)
+- [ ] Public docs and releases (README, Hugging Face, blog) match this change, if it affects them
