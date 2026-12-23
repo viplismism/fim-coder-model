@@ -22,6 +22,8 @@ from fim_coder.evaluation.metrics import (
     edit_similarity,
     exact_match,
     exact_match_stripped,
+    exact_match_transitions,
+    file_clustered_bootstrap_ci,
     levenshtein,
     paired_bootstrap_ci,
     wilson_interval,
@@ -139,6 +141,36 @@ def test_wilson_interval():
     assert wilson_interval(20, 20) == pytest.approx([0.8389, 1.0], abs=1e-4)
     lo, hi = wilson_interval(650, 1033)
     assert lo < 650 / 1033 < hi
+
+
+def test_file_clustered_bootstrap_and_transitions():
+    rows = []
+    for file_i, path in enumerate(("a.rs", "b.rs", "c.rs")):
+        for j in range(4):
+            base_hit = file_i == 0 and j == 0
+            ft_hit = not (file_i == 2 and j == 3)
+            row = _row(
+                "ast:function" if j % 2 == 0 else "random:single_line",
+                (base_hit, base_hit, 0.2),
+                (ft_hit, ft_hit, 0.8),
+            )
+            row["path"] = path
+            rows.append(row)
+    clustered = file_clustered_bootstrap_ci(rows, n_boot=200, seed=0)
+    assert clustered["unit"] == "file"
+    assert clustered["n_files"] == 3
+    assert clustered["n_resamples"] == 200
+    assert clustered == file_clustered_bootstrap_ci(rows, n_boot=200, seed=0)
+    lo, hi = clustered["overall"]["exact_match"]["ci95"]
+    assert lo <= clustered["overall"]["exact_match"]["delta"] <= hi
+    assert clustered["by_group"]["ast"]["files"] == 3
+    transitions = exact_match_transitions(rows)
+    assert transitions["overall"]["miss_to_hit"] + transitions["overall"]["hit_to_miss"] + transitions[
+        "overall"
+    ]["both_hit"] + transitions["overall"]["both_miss"] == 12
+    assert transitions["overall"]["net"] == (
+        transitions["overall"]["miss_to_hit"] - transitions["overall"]["hit_to_miss"]
+    )
 
 
 def test_paired_bootstrap_ci():

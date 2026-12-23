@@ -36,16 +36,18 @@
   <a href="#quickstart">Quick Start</a> &nbsp;·&nbsp;
   <a href="#results">Results</a> &nbsp;·&nbsp;
   <a href="#pipeline">Pipeline</a> &nbsp;·&nbsp;
+  <a href="#reproducibility">Reproducibility</a> &nbsp;·&nbsp;
   <a href="#configuration">Configuration</a> &nbsp;·&nbsp;
   <a href="#layout">Layout</a> &nbsp;·&nbsp;
   <a href="#acknowledgements">Acknowledgements</a> &nbsp;·&nbsp;
+  <a href="#citation">Citation</a> &nbsp;·&nbsp;
   <a href="#license">License</a>
 </p>
 
 <p align="center">
   <a href="https://jyosalabs.ai/">Jyosa Labs</a> &nbsp;·&nbsp;
-  <a href="https://jyosalabs.ai/research/">Jyosa Labs Research</a> &nbsp;·&nbsp;
-  <a href="https://viplismism.github.io/2026/12/06/training-your-own-code-completion-model">Release writeup</a>
+  <a href="https://viplismism.github.io/2026/12/06/training-your-own-code-completion-model">Release writeup</a> &nbsp;·&nbsp;
+  <a href="docs/reproducibility.md">Reproducibility</a>
 </p>
 
 ---
@@ -80,7 +82,8 @@ reference run (`configs/reth.yaml`); its model is released as **Reth-FIM 6.7B**.
 - **QLoRA with a whitespace guard**: 4-bit QLoRA with completion-only loss; every stage loads
   tokenizers through a guard that fails fast if encode → decode alters any indentation or newline.
 - **Honest evaluation**: exact match and edit similarity per `span_type` on the full held-out set
-  with paired bootstrap CIs; `pass@1` only where unit tests actually run (HumanEval-Infilling).
+  with paired sample-level bootstrap CIs and a file-clustered bootstrap; `pass@1` only where unit
+  tests actually run (HumanEval-Infilling).
 - **Resumable runs**: eval caches predictions per phase after every batch and picks up where a
   stopped run left off.
 - **Ship it**: LoRA merge → GGUF (`q4_k_m`, `q8_0`, …) with Ollama Modelfiles, plus an
@@ -219,7 +222,9 @@ Full numbers, per-`span_type` breakdowns and CIs are in
   tests are executed. It's skipped with a recorded reason if the tasks can't be downloaded
   (set `evaluation.humaneval_infilling_path` to a local JSONL to run offline).
 - **Confidence intervals**: 95% paired bootstrap over held-out samples for exact match and edit
-  similarity (base, fine-tuned and Δ share resamples), Wilson intervals for `pass@1`.
+  similarity (base, fine-tuned and Δ share resamples; 2,000 resamples, seed 0), Wilson intervals
+  for `pass@1`. A file-clustered bootstrap (10,000 resamples, seed 0) is written to
+  `file_level_ci95` in `eval_summary.json`.
 - **Resuming**: `eval` appends predictions to `results/<repo>/cache/` after every batch, so
   rerunning a stopped eval only generates what's missing. Changing the model, adapter weights,
   quantization or generation limits invalidates the affected phases automatically; delete the
@@ -263,6 +268,16 @@ Every stage loads tokenizers through `fim_coder.tokenizer.load_tokenizer`, which
 encode → decode changes any indentation, spacing or newline (including the configured FIM
 tokens), and decodes with `clean_up_tokenization_spaces=False`.
 
+<a name="reproducibility"></a>
+
+## Reproducibility
+
+[`docs/reproducibility.md`](docs/reproducibility.md) records the verified
+datagen, split, hole, window, loss, training, and eval settings. The reference
+run pins reth at `92ee83ff5e09b379e323542f4c4d7d0d5737eeae`. Re-running
+`fim-coder datagen --config configs/reth.yaml` rebuilds the file-disjoint
+splits; the generated JSONL is not committed.
+
 <a name="configuration"></a>
 
 ## ⚙️ Configuration
@@ -292,12 +307,14 @@ and quantized to each, with a `Modelfile.<quant>` per file (`Modelfile` points a
 
 ```
 configs/            YAML configs (reth.yaml is the reference)
+docs/               reproducibility notes for the reference run
 ast_extractor/      Rust crate: syn-based AST spans -> NDJSON
 src/fim_coder/      CLI, config schema, tokenizer guard, and one package per stage:
                     datagen/ training/ evaluation/ export/ serving/ reporting/
 results/reth/       committed eval summaries for the reference model
 assets/             README logo and results chart
 tests/              pytest suite (CPU-only; tiny offline models for smoke tests)
+CITATION.cff        citation metadata for the harness and Reth-FIM 6.7B
 ```
 
 Run the checks with `ruff check src tests`, `pytest`, and `cd ast_extractor && cargo test`.
@@ -310,19 +327,32 @@ GitHub Actions runs the same checks on push and pull request to `main`.
 Reth-FIM 6.7B is a QLoRA adapter on
 [deepseek-ai/deepseek-coder-6.7b-base](https://huggingface.co/deepseek-ai/deepseek-coder-6.7b-base),
 trained on [paradigmxyz/reth](https://github.com/paradigmxyz/reth).
-The harness is from [Jyosa Labs](https://jyosalabs.ai/); the reference run is written up on
-[Jyosa Labs Research](https://jyosalabs.ai/research/) and in
+The harness is from [Jyosa Labs](https://jyosalabs.ai/). The reference run is
+written up in
 [Training your own code completion model](https://viplismism.github.io/2026/12/06/training-your-own-code-completion-model).
 
-### Citation
+<a name="citation"></a>
+
+## Citation
+
+Machine-readable metadata is in [`CITATION.cff`](CITATION.cff). Until an arXiv
+identifier is assigned, cite the public harness and model pages:
 
 ```bibtex
-@misc{maheshwari2026rethfim,
+@misc{maheshwari2026fimcoder,
   author       = {Maheshwari, Vipul},
-  title        = {Reth-{FIM} 6.7B and fim-coder-model},
+  title        = {fim-coder-model: a harness for repo-specific fill-in-the-middle models},
   year         = {2026},
   organization = {Jyosa Labs},
-  url          = {https://github.com/viplismism/fim-coder-model},
+  url          = {https://github.com/viplismism/fim-coder-model}
+}
+
+@misc{maheshwari2026rethfim,
+  author       = {Maheshwari, Vipul},
+  title        = {Reth-{FIM} 6.7B: a repo-specific fill-in-the-middle code completion model},
+  year         = {2026},
+  organization = {Jyosa Labs},
+  howpublished = {\url{https://huggingface.co/jyosalabs/Reth-FIM-6.7B}},
   note         = {QLoRA adapter on deepseek-ai/deepseek-coder-6.7b-base, trained on paradigmxyz/reth}
 }
 ```
@@ -331,12 +361,21 @@ The harness is from [Jyosa Labs](https://jyosalabs.ai/); the reference run is wr
 
 ## 📄 License
 
-The harness code is MIT-licensed (see [LICENSE](LICENSE)). The released Reth-FIM 6.7B weights
-are a derivative of DeepSeek-Coder-6.7B-base and are distributed under the
-[DeepSeek Model License](https://github.com/deepseek-ai/DeepSeek-Coder/blob/main/LICENSE-MODEL);
-see the [Hugging Face card](https://huggingface.co/jyosalabs/Reth-FIM-6.7B) for details.
+The harness code is MIT-licensed (see [LICENSE](LICENSE); copyright 2026 Vipul
+Maheshwari). That license covers this repository only.
 
-Training data: paradigmxyz/reth @ 92ee83ff5e09b379e323542f4c4d7d0d5737eeae (MIT / Apache-2.0).
+The released Reth-FIM 6.7B adapter and GGUF files are derivatives of
+[deepseek-ai/deepseek-coder-6.7b-base](https://huggingface.co/deepseek-ai/deepseek-coder-6.7b-base)
+and are distributed under the
+[DeepSeek Model License](https://github.com/deepseek-ai/DeepSeek-Coder/blob/main/LICENSE-MODEL),
+including its use-based restrictions. See the
+[adapter card](https://huggingface.co/jyosalabs/Reth-FIM-6.7B) and
+[GGUF card](https://huggingface.co/jyosalabs/Reth-FIM-6.7B-GGUF).
+
+Training samples are source snippets from
+[paradigmxyz/reth](https://github.com/paradigmxyz/reth) at commit
+`92ee83ff5e09b379e323542f4c4d7d0d5737eeae`. reth is dual-licensed MIT or
+Apache-2.0; copyright in that code remains with the reth contributors.
 
 <p align="center">
   <a href="#top">↑ Back to top</a>

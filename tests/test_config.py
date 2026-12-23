@@ -18,6 +18,7 @@ def test_loads_reth_config():
     cfg = load_config(RETH_CONFIG)
     assert cfg.repo.name == "reth"
     assert cfg.repo.url == "https://github.com/paradigmxyz/reth"
+    assert cfg.repo.commit == "92ee83ff5e09b379e323542f4c4d7d0d5737eeae"
     assert cfg.repo.language == "rust"
     assert cfg.model.name == "deepseek-ai/deepseek-coder-6.7b-base"
     assert cfg.model.fim_style == "deepseek"
@@ -61,6 +62,13 @@ def test_rejects_bad_train_split(split):
 def test_rejects_bad_val_split(val_split):
     raw = _base_raw()
     raw["datagen"]["val_split"] = val_split
+    with pytest.raises(ValidationError):
+        HarnessConfig.model_validate(raw)
+
+
+def test_rejects_short_commit_sha():
+    raw = _base_raw()
+    raw["repo"]["commit"] = "92ee83ff"
     with pytest.raises(ValidationError):
         HarnessConfig.model_validate(raw)
 

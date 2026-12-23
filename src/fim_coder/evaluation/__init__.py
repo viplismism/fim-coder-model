@@ -25,7 +25,13 @@ from fim_coder.evaluation.inference import (
     load_eval_model,
     resolve_adapter_path,
 )
-from fim_coder.evaluation.metrics import aggregate_scores, paired_bootstrap_ci, score
+from fim_coder.evaluation.metrics import (
+    aggregate_scores,
+    exact_match_transitions,
+    file_clustered_bootstrap_ci,
+    paired_bootstrap_ci,
+    score,
+)
 from fim_coder.tokenizer import load_tokenizer
 
 
@@ -317,6 +323,8 @@ def run(cfg: HarnessConfig) -> Path:
         "humaneval_infilling": _humaneval_summary(
             he_results["base"], he_results["finetuned"], skipped
         ),
+        "file_level_ci95": file_clustered_bootstrap_ci(rows),
+        "exact_match_transitions": exact_match_transitions(rows),
         "prediction_cache": {
             "enabled": cache_dir is not None,
             "dir": str(cache_dir) if cache_dir is not None else None,

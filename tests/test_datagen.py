@@ -489,3 +489,26 @@ def test_resolve_repo_clones_url_and_reuses_checkout(tmp_path):
     assert dest == tmp_path / "work" / "repo"
     assert (dest / "pkg/mod_00.py").is_file()
     assert resolve_repo(repo_cfg, tmp_path / "work") == dest
+
+
+def test_resolve_repo_pins_commit(tmp_path):
+    if not shutil.which("git"):
+        pytest.skip("git not installed")
+    src = make_python_repo(tmp_path / "upstream", n=1)
+    git = ["git", "-C", str(src), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "init", "-q", "-b", "trunk"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    first = subprocess.check_output(["git", "-C", str(src), "rev-parse", "HEAD"], text=True).strip()
+    (src / "pkg/mod_00.py").write_text("VALUE = 2\n", encoding="utf-8")
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "second"], check=True)
+
+    repo_cfg = RepoConfig(
+        name="up", url=src.as_uri(), language="python", branch="trunk", commit=first
+    )
+    dest = resolve_repo(repo_cfg, tmp_path / "work")
+    head = subprocess.check_output(["git", "-C", str(dest), "rev-parse", "HEAD"], text=True).strip()
+    assert head == first
+    assert "VALUE = 2" not in (dest / "pkg/mod_00.py").read_text(encoding="utf-8")
+    assert resolve_repo(repo_cfg, tmp_path / "work") == dest
