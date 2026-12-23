@@ -25,7 +25,19 @@ class RepoConfig(_Section):
     local_path: str | None = None
     language: Literal["rust", "python"]
     branch: str | None = None
+    # Optional full commit SHA. When set, datagen checks out this revision after clone.
+    commit: str | None = None
     exclude_globs: list[str] = Field(default_factory=list)
+
+    @field_validator("commit")
+    @classmethod
+    def _commit_sha(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        sha = value.strip().lower()
+        if len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
+            raise ValueError("repo.commit must be a 40-character git SHA")
+        return sha
 
     @model_validator(mode="after")
     def _require_source(self) -> RepoConfig:

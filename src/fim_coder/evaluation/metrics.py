@@ -6,8 +6,9 @@ execution-verified benchmarks (see ``humaneval_infilling``).
 
 Confidence intervals: bucket means get a paired percentile bootstrap over
 samples (the same resampled rows for base, fine-tuned and their difference);
-binomial rates such as ``pass@1`` get a Wilson score interval. ``numpy`` is
-imported lazily, only when a bootstrap actually runs.
+binomial rates such as ``pass@1`` get a Wilson score interval. A separate
+file-clustered bootstrap resamples held-out files. ``numpy`` is imported
+lazily, only when a bootstrap actually runs.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ GROUPS = ("ast", "random")
 CI_LEVEL = 0.95
 N_BOOT = 2000
 CI_SEED = 0
+FILE_CI_N_BOOT = 10_000
+FILE_CI_SEED = 0
 _Z95 = 1.959963984540054
 
 
@@ -111,6 +114,147 @@ def paired_bootstrap_ci(
         lo, hi = np.quantile(means, [alpha, 1.0 - alpha])
         out[name] = [round(float(lo), 4), round(float(hi), 4)]
     return out
+
+
+def file_clustered_bootstrap_ci(
+    rows: list[dict],
+    *,
+    n_boot: int = FILE_CI_N_BOOT,
+    seed: int = FILE_CI_SEED,
+    level: float = CI_LEVEL,
+) -> dict:
+    """Cluster bootstrap of paired deltas, resampling held-out files with replacement.
+
+    Each resample draws ``n_files`` files and pools every sample that belongs to
+    a drawn file (a file drawn twice contributes its samples twice). The reported
+    interval is the percentile CI of the pooled mean of per-sample
+    ``finetuned - base``. Rows must carry ``path`` plus paired ``base_*`` /
+    ``finetuned_*`` scores. Fewer than two files in a bucket yields ``None``.
+    """
+    models = models_present(rows)
+    if "base" not in models or "finetuned" not in models:
+        return {}
+
+    def _bucket(bucket_rows: list[dict]) -> dict:
+        by_file: dict[str, list[dict]] = defaultdict(list)
+        for row in bucket_rows:
+            by_file[str(row["path"])].append(row)
+        files = sorted(by_file)
+        n_files = len(files)
+        out: dict = {
+            "samples": len(bucket_rows),
+            "files": n_files,
+            "resamples_used": 0,
+        }
+        if n_files < 2 or not bucket_rows:
+            out["exact_match"] = {"delta": None, "ci95": None}
+            out["edit_similarity"] = {"delta": None, "ci95": None}
+            return out
+
+        import numpy as np
+
+        rng = np.random.default_rng(seed)
+        draws = rng.integers(0, n_files, size=(n_boot, n_files))
+        alpha = (1.0 - level) / 2
+        deltas = {
+            "exact_match": [
+                float(r["finetuned_em"]) - float(r["base_em"]) for r in bucket_rows
+            ],
+            "edit_similarity": [
+                float(r["finetuned_edit_sim"]) - float(r["base_edit_sim"]) for r in bucket_rows
+            ],
+        }
+        point = {
+            name: round(sum(values) / len(values), 4) if values else None
+            for name, values in deltas.items()
+        }
+        file_index = {path: i for i, path in enumerate(files)}
+        sample_file = np.asarray([file_index[str(r["path"])] for r in bucket_rows], dtype=int)
+        for name, values in deltas.items():
+            arr = np.asarray(values, dtype=float)
+            means = np.empty(n_boot, dtype=float)
+            for b in range(n_boot):
+                counts = np.bincount(draws[b], minlength=n_files)
+                weights = counts[sample_file]
+                total = weights.sum()
+                means[b] = float((arr * weights).sum() / total) if total else 0.0
+            lo, hi = np.quantile(means, [alpha, 1.0 - alpha])
+            out[name] = {
+                "delta": point[name],
+                "ci95": [round(float(lo), 4), round(float(hi), 4)],
+            }
+        out["resamples_used"] = n_boot
+        return out
+
+    by_group: dict[str, list[dict]] = {g: [] for g in GROUPS}
+    for row in rows:
+        group = span_group(row["span_type"])
+        if group:
+            by_group[group].append(row)
+    return {
+        "method": (
+            "cluster (file-level) percentile bootstrap: resample held-out files "
+            "with replacement, delta = pooled mean of per-sample (finetuned - base) "
+            "over all samples in the resampled files"
+        ),
+        "unit": "file",
+        "n_files": len({str(r["path"]) for r in rows}),
+        "n_resamples": n_boot,
+        "seed": seed,
+        "level": level,
+        "overall": _bucket(rows),
+        "by_group": {g: _bucket(by_group[g]) for g in GROUPS},
+    }
+
+
+def exact_match_transitions(rows: list[dict]) -> dict:
+    """Count paired exact-match flips between the base and fine-tuned models."""
+    models = models_present(rows)
+    empty = {
+        "miss_to_hit": 0,
+        "hit_to_miss": 0,
+        "both_hit": 0,
+        "both_miss": 0,
+        "net": 0,
+    }
+    if "base" not in models or "finetuned" not in models:
+        return {
+            "metric": "exact_match",
+            "overall": dict(empty),
+            "by_group": {g: dict(empty) for g in GROUPS},
+        }
+
+    def _count(bucket_rows: list[dict]) -> dict:
+        miss_to_hit = hit_to_miss = both_hit = both_miss = 0
+        for row in bucket_rows:
+            base_hit = bool(row["base_em"])
+            ft_hit = bool(row["finetuned_em"])
+            if not base_hit and ft_hit:
+                miss_to_hit += 1
+            elif base_hit and not ft_hit:
+                hit_to_miss += 1
+            elif base_hit and ft_hit:
+                both_hit += 1
+            else:
+                both_miss += 1
+        return {
+            "miss_to_hit": miss_to_hit,
+            "hit_to_miss": hit_to_miss,
+            "both_hit": both_hit,
+            "both_miss": both_miss,
+            "net": miss_to_hit - hit_to_miss,
+        }
+
+    by_group: dict[str, list[dict]] = {g: [] for g in GROUPS}
+    for row in rows:
+        group = span_group(row["span_type"])
+        if group:
+            by_group[group].append(row)
+    return {
+        "metric": "exact_match",
+        "overall": _count(rows),
+        "by_group": {g: _count(by_group[g]) for g in GROUPS},
+    }
 
 
 def score(prediction: str, target: str) -> dict:

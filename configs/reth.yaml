@@ -4,6 +4,7 @@ repo:
   url: https://github.com/paradigmxyz/reth
   language: rust
   branch: main
+  commit: 92ee83ff5e09b379e323542f4c4d7d0d5737eeae
   exclude_globs:
     - "target/**"
     - "**/tests/**"

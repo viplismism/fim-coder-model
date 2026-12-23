@@ -45,7 +45,10 @@ def _build_parser() -> argparse.ArgumentParser:
 def _print_summary(cfg: HarnessConfig, console: Console) -> None:
     table = Table(title="Config OK", show_header=False)
     table.add_row("repo", f"{cfg.repo.name} ({cfg.repo.language})")
-    table.add_row("source", cfg.repo.url or cfg.repo.local_path or "-")
+    source = cfg.repo.url or cfg.repo.local_path or "-"
+    if cfg.repo.commit:
+        source = f"{source} @ {cfg.repo.commit}"
+    table.add_row("source", source)
     table.add_row("model", f"{cfg.model.name} [{cfg.model.fim_style}]")
     table.add_row(
         "datagen",

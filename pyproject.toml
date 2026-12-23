@@ -31,7 +31,7 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://jyosalabs.ai/research/"
+Homepage = "https://viplismism.github.io/2026/12/06/training-your-own-code-completion-model"
 Repository = "https://github.com/viplismism/fim-coder-model"
 Blog = "https://viplismism.github.io/2026/12/06/training-your-own-code-completion-model"
 

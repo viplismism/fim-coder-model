@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: If you use this harness or the Reth-FIM 6.7B model, please cite it as below.
+title: fim-coder-model
+type: software
+authors:
+  - family-names: Maheshwari
+    given-names: Vipul
+    affiliation: Jyosa Labs
+repository-code: https://github.com/viplismism/fim-coder-model
+url: https://github.com/viplismism/fim-coder-model
+license: MIT
+abstract: >-
+  Config-driven harness that turns a Rust or Python codebase into a
+  repo-specific fill-in-the-middle autocomplete model, with QLoRA training,
+  held-out evaluation, GGUF export, and an OpenAI-compatible completions server.
+  The reference model is Reth-FIM 6.7B, a QLoRA adapter on
+  deepseek-ai/deepseek-coder-6.7b-base trained on paradigmxyz/reth.
+keywords:
+  - fill-in-the-middle
+  - code completion
+  - QLoRA
+  - reth
+  - DeepSeek-Coder
